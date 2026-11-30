@@ -22,7 +22,7 @@ After every UI, environment or plugin change, rebuild and sync before running a 
 
 ## iOS
 
-On a Mac with Xcode 26+, CocoaPods and Node 24: install dependencies, set the mobile `.env.local`, then run `pnpm mobile:ios`. Select your Apple development team in Xcode to run on an iPhone; the simulator can build without a distribution signing identity. CocoaPods is used because the speech recognition plugin does not provide a Swift package.
+On a Mac with Xcode 26+, CocoaPods and Node 24: install dependencies, set the mobile `.env.local`, then run `pnpm mobile:ios`. Select your Apple development team in Xcode to run on an iPhone; the simulator can build without a distribution signing identity.
 
 The checked-in app identifiers are `com.spndrr.app`. Native project files, permissions, URL scheme and brand assets are tracked; generated web bundles, native caches, signing files and installed Pods are ignored. Store submission, signing certificates, app listings and verified HTTPS app links require your developer-account/domain configuration.
 
@@ -35,7 +35,7 @@ The checked-in app identifiers are `com.spndrr.app`. Native project files, permi
 | API/auth | Uses the same API client, in-memory access token and single-flight refresh. CapacitorHttp sends native requests and handles server cookies; no token or refresh cookie is saved to localStorage/Preferences. The browser web app retains its original fetch behavior. |
 | Signup restrictions | Inherits `feat/restrict-signup`: registration mode, access requests, approved invitation validation, locked invitation email, privacy acceptance, failure states and no public signup in RequestOnly mode. Deploy that branch's backend/migration before testing against a real API. |
 | Invitations | `spndrr://signup#token=...` opens the app. Existing HTTPS email links can be pasted under Request MVP access → Already approved. Only the configured web origin and known app routes are accepted; the server still validates every invitation. |
-| Voice | The existing microphone button invokes native speech recognition and asks for microphone/speech permission when used. Recognition availability/language depends on the device; denied permission keeps typed input available. The system recognizer may use its provider's cloud service. |
+| Voice | The shared microphone button records using WebView MediaRecorder and uploads to the authenticated Cartesia transcription API. Tap again to finish. WebView recording support varies by device; denied permission keeps typed input available. |
 | Export | The existing data export action opens the native share sheet with a JSON file in private cache. A later export replaces it; the OS may evict cache files. |
 | Navigation | Android back closes the editor/menu or blurs a field before going back; at the root it minimizes the app. Insets keep the UI clear of the notch/home indicator, and the native keyboard resizes the viewport. |
 | Offline | Bundled screens can open without downloading the website; financial reads/writes still require the API. An offline banner is shown. There is no offline mutation queue. |

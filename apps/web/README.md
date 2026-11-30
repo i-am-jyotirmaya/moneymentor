@@ -58,7 +58,7 @@ Dockerfile                       standalone non-root production image
 ## Current user experience
 
 - Account creation, login, silent refresh, logout, and privacy consent.
-- Assistant text input and browser speech-to-text input (`en-IN`) where supported.
+- Assistant text input and microphone recording with server-side Cartesia transcription where supported.
 - Natural-language expense/income capture, clarification, focused finance questions, and goal messages.
 - Monthly dashboard totals, category summaries, insights, recent transactions, and month navigation.
 - Transaction paging, editing, visibility, trash, undo, and restoration.
@@ -118,7 +118,7 @@ Both variables are public and are compiled into the client bundle. Never put API
 
 Production therefore requires exact API CORS configuration, HTTPS, and compatible cookie `SameSite` settings. For generated Railway web/API domains use the checked-in backend template's `SameSite=None`; custom sibling Spndrr domains can be tightened after testing.
 
-The browser voice feature uses the browser's Web Speech API. It submits the recognized transcript with `inputMode: Voice`; Spndrr does not upload the audio stream.
+The voice POC records audio with MediaRecorder, sends it to the authenticated API for Cartesia transcription and submits the transcript with `inputMode: Voice` for OpenRouter preset parsing. Tap the microphone again to finish (30-second limit). See [voice pipeline POC](../../docs/voice-pipeline-poc.md).
 
 ## Quality checks
 

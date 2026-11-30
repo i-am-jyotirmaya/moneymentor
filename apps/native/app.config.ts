@@ -27,6 +27,7 @@ const config: ExpoConfig = {
   // Run our native overrides after the standard plugins configure the activity.
   plugins: [
     "expo-router", "expo-secure-store", "expo-dev-client",
+    ["expo-audio", { microphonePermission: "Allow Spndrr to record voice messages for transcription." }],
     ["expo-local-authentication", { faceIDPermission: "Use Face ID to unlock Spndrr." }],
     ["expo-splash-screen", { backgroundColor: "#F4F6FB", image: "./assets/splash.png", imageWidth: 200, dark: { backgroundColor: "#0A0D18", image: "./assets/splash-dark.png" } }],
     "./plugins/with-simulator-entitlements",

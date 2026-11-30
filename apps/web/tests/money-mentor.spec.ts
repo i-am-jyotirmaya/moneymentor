@@ -7,7 +7,7 @@ import {
   mockSession,
   previousMonthKey,
   seedAuthSession,
-  seedVoiceRecognition,
+  seedAudioRecording,
 } from "./support/mock-backend";
 import { mockViewerHousehold } from "./support/scenarios";
 
@@ -297,7 +297,7 @@ test("mobile hamburger menu can open the dashboard", async ({ page }, testInfo) 
 
 test("voice interaction shows wave feedback and sends captured speech", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile-chromium", "Mobile-only scenario");
-  await seedVoiceRecognition(page);
+  await seedAudioRecording(page);
 
   await page.goto("/");
   await page.getByRole("button", { name: "Start voice input" }).click();
@@ -308,11 +308,12 @@ test("voice interaction shows wave feedback and sends captured speech", async ({
     body: await page.screenshot({ fullPage: false }),
     contentType: "image/png",
   });
+  await page.getByRole("button", { name: "Stop voice input" }).click();
   await expect(page.locator(".chat-message-bubble").filter({ hasText: "swiggy dinner 540" })).toBeVisible({ timeout: 3000 });
   await expect(page.getByText("Tracked ₹540 for dinner")).toBeVisible({ timeout: 4000 });
   await expect.poll(() => page.evaluate(() =>
-    (window as typeof window & { __speechStatus: { active: boolean; stops: number; aborts: number } }).__speechStatus,
-  )).toEqual({ active: false, stops: 1, aborts: 0 });
+    (window as typeof window & { __speechStatus: { active: boolean; stops: number } }).__speechStatus,
+  )).toEqual({ active: false, stops: 1 });
 });
 
 test("navigation has real URLs and keeps an unsent tracking draft", async ({ page }, testInfo) => {

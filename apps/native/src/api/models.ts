@@ -51,6 +51,7 @@ export type FinancialEventIntent = Omit<TransactionIntent, 'categoryId'> & {
 export type AssistantResponse = {
   status: "Responded" | "NeedsClarification" | "Unsupported" | "Failed";
   intent: string; assistantMessage: string | null; transaction: Transaction | null; errors: string[];
+  transactions?: Transaction[];
 };
 export type TransactionPatch = Partial<{
   amount: number; kind: EventKind; categoryId: string; accountId: string; counterpartyAccountId: string; clearAccount: boolean; clearCounterpartyAccount: boolean; senderName: string; reason: string; description: string; merchantName: string;

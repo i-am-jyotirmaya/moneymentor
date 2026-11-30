@@ -237,6 +237,8 @@ export type AssistantMessageResponse = {
     | "Unknown";
   assistantMessage: string | null;
   transaction: TransactionListItem | null;
+  transactions?: TransactionListItem[];
+  goal?: Goal | null;
   parsedDebug: ExpenseDraft | null;
   parsedIncomeDebug: IncomeDraft | null;
   financeAnswer: FinanceQuestionAnswer | null;
@@ -618,7 +620,8 @@ async function apiRequest<TResponse>(
     headers.set(name, value);
   }
 
-  if (body !== undefined) {
+  const multipart = body instanceof FormData;
+  if (body !== undefined && !multipart) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -629,7 +632,7 @@ async function apiRequest<TResponse>(
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
     credentials: "include",
   });
 
@@ -726,6 +729,12 @@ export function submitAssistantMessage(
     method: "POST",
     body: input,
   });
+}
+
+export function transcribeAssistantAudio(accessToken: string, audio: Blob) {
+  const body = new FormData();
+  body.append("audio", audio, audio.type.includes("mp4") ? "recording.m4a" : "recording.webm");
+  return apiRequest<{ text: string }>("/api/assistant/transcribe", { accessToken, method: "POST", body });
 }
 
 export function listTransactions(

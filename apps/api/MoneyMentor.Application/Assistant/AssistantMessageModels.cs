@@ -36,6 +36,7 @@ public sealed record AssistantMessageResult(
     IReadOnlyCollection<string> Errors)
 {
     public IncomeDraft? ParsedIncomeDebug { get; init; }
+    public IReadOnlyCollection<TransactionModel> Transactions { get; init; } = [];
 
     public GoalModel? Goal { get; init; }
 

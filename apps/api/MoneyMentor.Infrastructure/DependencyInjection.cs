@@ -32,6 +32,8 @@ using MoneyMentor.Infrastructure.Transactions;
 using MoneyMentor.Infrastructure.Email;
 using MoneyMentor.Application.Registration;
 using MoneyMentor.Infrastructure.Aws;
+using MoneyMentor.Application.Assistant;
+using MoneyMentor.Infrastructure.Assistant;
 
 namespace MoneyMentor.Infrastructure;
 
@@ -44,6 +46,26 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddAwsIntegration(configuration);
+        services.Configure<VoiceProviderOptions>(options =>
+        {
+            configuration.GetSection("VoiceProviders").Bind(options);
+            options.CartesiaApiKey = configuration["CARTESIA_API_KEY"] ?? options.CartesiaApiKey;
+            options.OpenRouterApiKey = configuration["OPENROUTER_API_KEY"] ?? options.OpenRouterApiKey;
+            options.OpenRouterPreset = configuration["OPENROUTER_PRESET"] ?? options.OpenRouterPreset;
+            options.CartesiaLanguage = configuration["CARTESIA_LANGUAGE"] ?? options.CartesiaLanguage;
+            options.CartesiaModel = configuration["CARTESIA_MODEL"] ?? options.CartesiaModel;
+        });
+        services.AddHttpClient<IVoiceTranscriber, CartesiaVoiceTranscriber>(client =>
+        {
+            client.BaseAddress = new Uri("https://api.cartesia.ai/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddHttpClient<IVoiceActionParser, OpenRouterVoiceActionParser>(client =>
+        {
+            client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");
+            client.Timeout = TimeSpan.FromSeconds(25);
+        });
+        services.AddScoped<VoiceAssistantService>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<RegistrationOptions>()
             .Bind(configuration.GetSection(RegistrationOptions.SectionName))

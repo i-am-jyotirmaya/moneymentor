@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useLocalSearchParams } from 'expo-router';
+import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { File } from 'expo-file-system';
 import type { CategoryCatalog, Transaction } from '../../src/api/models';
 import { TransactionEditor } from '../../src/workspace/transaction-editor';
 import { buildTransactionPatch, toTransactionEditForm, validateTransactionEdit, type TransactionEditForm } from '../../src/workspace/transactions-data';
@@ -30,6 +32,9 @@ function AssistantChat() {
   const [messages, setMessages] = useState(() => history.data ?? initialAssistantMessages());
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recordingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const alive = useRef(true);
@@ -46,23 +51,71 @@ function AssistantChat() {
   const focusKey = `${compose ?? ''}:${at ?? ''}:${fillNonce}`;
   const autoFocus = !!at || fillNonce > 0;
   function fill(example: string) { setText(example); setFillNonce(n => n + 1); }
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => { alive.current = true; return () => {
+    alive.current = false;
+    if (recordingTimer.current) clearTimeout(recordingTimer.current);
+    // Hook releases the recorder when the screen unmounts; never submit audio after leaving.
+  }; }, []);
   useEffect(() => { setHistory(messages); }, [messages, setHistory]);
-  async function submit() {
-    if (offline || !text.trim() || lock.current) return;
+  async function submit(source = text, mode: 'Text' | 'Voice' = 'Text') {
+    if (offline || !source.trim() || lock.current || !alive.current) return;
     const selected = workspace.households?.households.find(h => h.id === workspace.householdId);
-    if (selected?.canWrite === false && !looksLikeFinanceQuestion(text.trim())) {
+    if (mode === 'Text' && selected?.canWrite === false && !looksLikeFinanceQuestion(source.trim())) {
       setError('This household is read-only for Viewers. You can still ask finance questions.'); return;
     }
     lock.current = true; setBusy(true); setError(null);
-    const request = buildAssistantRequest(text, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR', workspace.householdId);
-    setMessages(current => [...current, userMessage(text)]); setText('');
+    const request = { ...buildAssistantRequest(source, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR', workspace.householdId), inputMode: mode };
+    setMessages(current => [...current, userMessage(source)]); setText('');
     try {
       const result = await client.sendAssistant(request);
       if (result.transaction) workspace.retry();
-      if (alive.current) setMessages(current => [...current, responseMessage(result)]);
+      if (alive.current) setMessages(current => [...current, ...(result.transactions && result.transactions.length > 1
+        ? result.transactions.map((transaction, index) => responseMessage({ ...result, status: 'Responded', transaction, assistantMessage: index === result.transactions!.length - 1 ? result.assistantMessage : null }))
+        : [responseMessage(result)])]);
     } catch (caught) { if (alive.current) setError(assistantError(caught)); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
+  }
+  async function toggleRecording() {
+    if (offline || lock.current || Platform.OS === 'web') return;
+    lock.current = true;
+    setError(null);
+    if (!recording) {
+      try {
+        const permission = await AudioModule.requestRecordingPermissionsAsync();
+        if (!permission.granted || !alive.current) throw new Error('Microphone access is required.');
+        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+        await recorder.prepareToRecordAsync();
+        if (!alive.current) return;
+        recorder.record();
+        setRecording(true);
+        recordingTimer.current = setTimeout(() => void finishRecording(), 30000);
+      } catch { if (alive.current) setError('Could not start recording. Check microphone permissions.'); }
+      finally { lock.current = false; }
+      return;
+    }
+    lock.current = false;
+    await finishRecording();
+  }
+  async function finishRecording() {
+    if (lock.current || !alive.current) return;
+    lock.current = true;
+    if (recordingTimer.current) clearTimeout(recordingTimer.current);
+    setRecording(false); setBusy(true);
+    let uri: string | null = null;
+    try {
+      await recorder.stop();
+      uri = recorder.uri;
+      if (!uri) throw new Error('No audio captured');
+      const transcript = await client.transcribeAudio(uri);
+      lock.current = false;
+      if (alive.current) await submit(transcript, 'Voice');
+    } catch (caught) { if (alive.current) setError(assistantError(caught)); }
+    finally {
+      if (uri) { try { new File(uri).delete(); } catch { /* Cache eviction may already have removed it. */ } }
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
+      lock.current = false;
+      if (alive.current) setBusy(false);
+    }
   }
   const [editor, setEditor] = useState<{ index: number; transaction: Transaction; form: TransactionEditForm; catalog: CategoryCatalog | null } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -124,13 +177,16 @@ function AssistantChat() {
           </Animated.View>)}
         {busy ? <View style={[s.bubble, s.assistant, s.pending]} accessible accessibilityRole="progressbar" accessibilityLabel="Sending message" accessibilityState={{ busy: true }} accessibilityLiveRegion="polite"><TypingDots /></View> : null}
       </ScrollView>
-      <View style={s.composer}>{error && !offline && !banner ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}<View style={s.inputRow}>
+      <View style={s.composer}>{recording ? <Text accessibilityLiveRegion="polite" style={s.body}>Listening… Tap the microphone again to send. Audio is transcribed by Cartesia and text parsed by OpenRouter.</Text> : null}{error && !offline && !banner ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}<View style={s.inputRow}>
         <PlaceholderInput key={focusKey} autoFocus={autoFocus} testID="assistant-input" accessibilityLabel="Message Spndrr"
           wrapperStyle={s.inputWrapper} style={[s.inputText, s.input, Platform.OS === 'ios' && !text && s.emptyInput]}
           placeholderStyle={s.inputText}
           placeholderOverlayStyle={s.inputPlaceholderOverlay} multiline maxLength={4000} editable={!offline}
           placeholder={placeholder} placeholderTextColor={theme.color.text3} value={text} onChangeText={setText} />
-        <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'} accessibilityState={{ disabled: busy || offline, busy }} disabled={busy || offline} accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()} style={[s.send, (busy || !text.trim()) && { opacity: 0.6 }]}>
+        {Platform.OS !== 'web' ? <Pressable accessibilityRole="button" testID="assistant-mic" accessibilityLabel={recording ? 'Stop voice input' : 'Start voice input'} disabled={busy || offline} onPress={() => void toggleRecording()} style={s.send}>
+          <Icon name={recording ? { android: 'stop', ios: 'stop.fill' } : { android: 'mic', ios: 'mic.fill' }} color={theme.color.onPrimary} />
+        </Pressable> : null}
+        <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'} accessibilityState={{ disabled: busy || offline || recording, busy }} disabled={busy || offline || recording} accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()} style={[s.send, (busy || !text.trim()) && { opacity: 0.6 }]}>
           <Icon name={{ android: 'arrow_upward', ios: 'arrow.up' }} color={theme.color.onPrimary} />
         </Pressable>
       </View></View>

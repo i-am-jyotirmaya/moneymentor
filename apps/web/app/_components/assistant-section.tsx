@@ -165,7 +165,7 @@ export function ChatSurface({
           <button
             aria-label={isSubmitting ? "Sending message" : "Send message"}
             className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-[0_12px_30px_rgba(15,143,123,0.24)] transition hover:-translate-y-0.5 hover:bg-[#0b7d6b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-65"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isListening}
             type="submit"
           >
             <Send className="h-5 w-5" />
@@ -329,7 +329,7 @@ export function VoiceWavePanel() {
         <div>
           <p className="text-sm font-semibold">Recording</p>
           <p className="mt-1 text-xs font-medium text-white/70">
-            I will send it when speech is captured.
+            Tap the microphone again to send. Audio is transcribed by Cartesia and text parsed by OpenRouter.
           </p>
         </div>
         <div className="voice-wave" aria-hidden="true">

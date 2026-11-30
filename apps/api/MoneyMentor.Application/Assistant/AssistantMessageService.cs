@@ -21,12 +21,15 @@ public sealed class AssistantMessageService(
     IGoalInputDraftStore? goalDraftStore = null,
     TimeProvider? timeProvider = null,
     FinancialEventInputProcessor? financialEventInputProcessor = null,
-    ILogger<AssistantMessageService>? logger = null) : IAssistantMessageService
+    ILogger<AssistantMessageService>? logger = null,
+    VoiceAssistantService? voiceAssistantService = null) : IAssistantMessageService
 {
     public async Task<AssistantMessageResult> ProcessAsync(
         AssistantMessageCommand command,
         CancellationToken cancellationToken)
     {
+        if (command.InputMode == InputMode.Voice && voiceAssistantService is not null)
+            return await voiceAssistantService.ProcessAsync(command, cancellationToken);
         if (financialEventInputProcessor is not null)
         {
             var financialResult = await financialEventInputProcessor.TryProcessAsync(command, cancellationToken);

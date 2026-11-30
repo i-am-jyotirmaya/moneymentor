@@ -1,0 +1,111 @@
+using System.Text.Json;
+using MoneyMentor.Application.AppUsers;
+using MoneyMentor.Application.Assistant;
+using MoneyMentor.Application.FinancialAccounts;
+using MoneyMentor.Application.Households;
+using MoneyMentor.Application.Jev;
+using MoneyMentor.Application.Transactions;
+using MoneyMentor.Domain.Enums;
+using MoneyMentor.Domain.Finance;
+using Xunit;
+
+namespace MoneyMentor.Application.Tests.Assistant;
+
+public sealed class VoiceAssistantServiceTests
+{
+    private readonly AppUserContext user = new(Guid.NewGuid(), Guid.NewGuid(), "user@example.test", "Test", "INR", "UTC", UserPlan.Premium, false, TransactionVisibility.Private)
+        { CurrentDate = new(2026, 11, 30), HasCurrentPrivacyConsent = true };
+
+    [Fact]
+    public async Task Multiple_transactions_use_structured_amounts_and_Jev_account_and_channel()
+    {
+        var events = new Events(user);
+        var accounts = new Accounts(user);
+        var jev = new Jev();
+        var result = await Service(new([
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: 120, Description: "eggs")),
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: 35, Description: "milk", Account: "Kotak UPI"))
+        ]), accounts, events, jev).ProcessAsync(Command(), TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.Responded, result.Status);
+        Assert.Equal(2, result.Transactions.Count);
+        Assert.Equal(new decimal[] { 120, 35 }, events.Saved.Select(e => e.Amount));
+        Assert.Equal(accounts.Card, events.Saved[1].AccountId);
+        Assert.Equal(PaymentChannel.UPI, events.Saved[1].PaymentChannel);
+        Assert.Equal(InputMode.Voice, events.Saved[1].InputMode);
+        Assert.Equal(Command().Text, events.Saved[1].SourceText);
+        Assert.Equal(1, jev.Calls);
+    }
+
+    [Fact]
+    public async Task Invalid_second_item_prevents_any_writes()
+    {
+        var events = new Events(user);
+        var result = await Service(new([
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: 120, Description: "eggs")),
+            new("LOG_TRANSACTION", new(Type: "expense", Description: "milk"))
+        ]), new Accounts(user), events, new Jev()).ProcessAsync(Command(), TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.NeedsClarification, result.Status);
+        Assert.Empty(events.Saved);
+    }
+
+    [Fact]
+    public async Task Unknown_action_never_falls_through_to_expense_capture()
+    {
+        var events = new Events(user);
+        var result = await Service(new([new("DELETE_ALL", new())]), new Accounts(user), events, new Jev())
+            .ProcessAsync(Command(), TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.Unsupported, result.Status);
+        Assert.Empty(events.Saved);
+    }
+
+    private VoiceAssistantService Service(VoiceActions actions, Accounts accounts, Events events, Jev jev) =>
+        new(new Parser(actions), new Profiles(user), new Access(user), accounts, jev, events, null!, null!);
+    private AssistantMessageCommand Command() => new("Bought eggs for 120 and milk for 35 using Kotak UPI", "test", "subject", user.PersonalHouseholdId, InputMode.Voice, null, "INR", "en-IN", null, null);
+    private sealed class Parser(VoiceActions actions) : IVoiceActionParser
+    {
+        public Task<VoiceActions> ParseAsync(string text, DateOnly today, string currency, CancellationToken ct) => Task.FromResult(actions);
+    }
+    private sealed class Profiles(AppUserContext user) : IAppUserProfileService
+    {
+        public Task<AppUserContext> ResolveAsync(AppUserIdentity id, CancellationToken ct) => Task.FromResult(user);
+        public Task<UserSettingsModel> GetSettingsAsync(AppUserIdentity id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<UserSettingsModel> UpdateSettingsAsync(AppUserIdentity id, UpdateUserSettingsCommand command, CancellationToken ct) => throw new NotSupportedException();
+    }
+    private sealed class Access(AppUserContext user) : IHouseholdAccessService
+    {
+        public Task<HouseholdAccessContext> ResolveAsync(AppUserContext context, Guid? id, bool write, CancellationToken ct) =>
+            Task.FromResult(new HouseholdAccessContext(user.PersonalHouseholdId, HouseholdKind.Personal, HouseholdRole.Owner, true, "INR", "UTC"));
+    }
+    private sealed class Accounts(AppUserContext user) : IFinancialAccountService
+    {
+        public Guid Card { get; } = Guid.NewGuid();
+        public Task<IReadOnlyCollection<FinancialAccountModel>> ListAsync(AppUserContext context, Guid? householdId, CancellationToken ct) => Task.FromResult<IReadOnlyCollection<FinancialAccountModel>>([
+            new(Guid.NewGuid(), user.PersonalHouseholdId, user.UserProfileId, "Kotak", FinancialAccountType.BankAccount, null, null, "INR", true, []),
+            new(Card, user.PersonalHouseholdId, user.UserProfileId, "Kotak UPI", FinancialAccountType.CreditCard, null, null, "INR", true, [])]);
+        public Task<FinancialAccountModel> SaveAsync(AppUserContext context, Guid? id, SaveFinancialAccountCommand command, CancellationToken ct) => throw new NotSupportedException();
+    }
+    private sealed class Jev : IJevClient
+    {
+        public bool IsConfigured => true;
+        public int Calls { get; private set; }
+        public Task<JevDecision> DecideAsync(object state, IReadOnlyDictionary<string, JevQuestion> questions, CancellationToken ct, string operation = "categorization")
+        {
+            Calls++;
+            Assert.Equal("account_resolution", operation);
+            Assert.Contains("Kotak UPI", JsonSerializer.Serialize(state));
+            using var document = JsonDocument.Parse("""{"account":{"type":"choice","choice":"account_1","confidence":0.9},"payment_channel":{"type":"choice","choice":"UPI","confidence":0.9}}""");
+            return Task.FromResult(new JevDecision(document.RootElement));
+        }
+    }
+    private sealed class Events(AppUserContext user) : IFinancialEventService
+    {
+        public List<TransactionIntent> Saved { get; } = [];
+        public Task<TransactionModel> SaveAsync(AppUserContext context, TransactionIntent intent, CancellationToken ct)
+        {
+            Saved.Add(intent);
+            return Task.FromResult(new TransactionModel(Guid.NewGuid(), user.PersonalHouseholdId, user.UserProfileId, intent.Amount, "INR",
+                TransactionFinancialImpactCalculator.TypeFor(intent.EventKind), null, intent.Merchant, intent.Description, intent.SourceText,
+                intent.Date!.Value, InputMode.Voice, 1, TransactionVisibility.Private, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Test") { Kind = intent.EventKind });
+        }
+    }
+}

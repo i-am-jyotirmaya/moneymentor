@@ -31,6 +31,7 @@ import {
   respondToHouseholdInvitation,
   restoreTransaction,
   submitAssistantMessage as sendAssistantMessage,
+  transcribeAssistantAudio,
   updateHouseholdSettings,
   updateTransaction,
   updateUserSettings,
@@ -42,11 +43,7 @@ import {
   saveAuthSession,
   subscribeToAuthSession,
 } from "@/lib/auth-session";
-import {
-  getSpeechRecognition,
-  saveExport,
-  type SpeechRecognitionLike,
-} from "@/lib/platform";
+import { saveExport } from "@/lib/platform";
 import {
   FormEvent,
   useCallback,
@@ -181,20 +178,18 @@ export function useWorkspaceController() {
   const isLoadingDashboard = isLoadingData;
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  type AudioRecording = { recorder?: MediaRecorder; stream?: MediaStream; timer?: number };
+  const recordingRef = useRef<AudioRecording | null>(null);
+  const voiceGeneration = useRef(0);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  const releaseRecognition = useCallback((
-    recognition: SpeechRecognitionLike,
-    method: "stop" | "abort" | "ended",
-  ) => {
-    if (recognitionRef.current !== recognition) return;
-    recognitionRef.current = null;
-    recognition.onresult = null;
-    recognition.onerror = null;
-    recognition.onend = null;
-    if (method === "stop") recognition.stop();
-    if (method === "abort") (recognition.abort ?? recognition.stop).call(recognition);
+  const releaseRecording = useCallback(() => {
+    const recording = recordingRef.current;
+    recordingRef.current = null;
+    if (!recording) return;
+    window.clearTimeout(recording.timer);
+    if (recording.recorder?.state === "recording") recording.recorder.stop();
+    recording.stream?.getTracks().forEach(track => track.stop());
     setIsListening(false);
   }, []);
 
@@ -395,10 +390,12 @@ export function useWorkspaceController() {
   }, [refreshAppData, session, sessionReady]);
 
   useEffect(() => {
+    const generation = ++voiceGeneration.current;
     return () => {
-      if (recognitionRef.current) releaseRecognition(recognitionRef.current, "abort");
+      voiceGeneration.current = generation + 1;
+      releaseRecording();
     };
-  }, [releaseRecognition]);
+  }, [releaseRecording, session?.accessToken, selectedHouseholdId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -438,76 +435,52 @@ export function useWorkspaceController() {
     setEditForm(null);
   }
 
-  function startVoiceInput() {
-    if (isSubmitting) {
-      return;
-    }
-
+  async function startVoiceInput() {
+    if (isSubmitting || !session || recordingRef.current) return;
     setError(null);
-    setInputMode("Voice");
-
-    const Recognition = getSpeechRecognition();
-    if (!Recognition) {
-      setInputMode("Text");
-      setError(
-        "Voice input is not available in this browser. You can still type your message.",
-      );
-      return;
-    }
-
-    if (recognitionRef.current) releaseRecognition(recognitionRef.current, "abort");
-    const recognition = new Recognition();
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.lang = "en-IN";
-    recognition.onresult = (event) => {
-      if (recognitionRef.current !== recognition) return;
-      const transcript = Array.from(event.results)
-        .map((result) => result[0]?.transcript ?? "")
-        .join(" ")
-        .trim();
-
-      // Safari can keep the microphone active after delivering a final result.
-      releaseRecognition(recognition, "stop");
-
-      if (transcript) {
-        setText(transcript);
-        void submitChatMessage(transcript, "Voice");
-      }
-    };
-    recognition.onerror = () => {
-      if (recognitionRef.current !== recognition) return;
-      releaseRecognition(recognition, "abort");
-      setInputMode("Text");
-      setError("I could not catch that clearly. Try typing it instead.");
-    };
-    recognition.onend = () => {
-      releaseRecognition(recognition, "ended");
-    };
-    recognitionRef.current = recognition;
+    const recording: AudioRecording = {};
+    const generation = voiceGeneration.current;
+    recordingRef.current = recording;
     setIsListening(true);
-
     try {
-      recognition.start();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (recordingRef.current !== recording) { stream.getTracks().forEach(track => track.stop()); return; }
+      recording.stream = stream;
+      const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recording.recorder = recorder;
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onerror = () => { releaseRecording(); setError("Voice recording failed. Please try again."); };
+      recorder.onstop = async () => {
+        if (recordingRef.current !== recording) return;
+        releaseRecording();
+        setIsSubmitting(true);
+        try {
+          const { text: transcript } = await transcribeAssistantAudio(session.accessToken, new Blob(chunks, { type: recorder.mimeType }));
+          if (generation === voiceGeneration.current) await submitChatMessage(transcript, "Voice");
+        } catch (caught) {
+          handleApiError(caught, "Could not transcribe your recording. Please try again.");
+        } finally { setIsSubmitting(false); }
+      };
+      recorder.start();
+      recording.timer = window.setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 30000);
     } catch {
-      releaseRecognition(recognition, "abort");
-      setInputMode("Text");
-      setError("Voice input could not start. You can still type your message.");
+      releaseRecording();
+      setError("Voice input could not start. Check microphone permissions or type your message.");
     }
   }
 
   function toggleVoiceInput() {
-    if (recognitionRef.current) {
-      releaseRecognition(recognitionRef.current, "abort");
-      return;
-    }
-
-    startVoiceInput();
+    const recording = recordingRef.current;
+    if (recording?.recorder?.state === "recording") recording.recorder.stop();
+    else if (recording) releaseRecording();
+    else void startVoiceInput();
   }
 
   async function submitChatMessage(sourceText: string, mode: InputMode) {
     const normalizedText = sourceText.trim();
-    if (!normalizedText || isSubmitting) {
+    if (!normalizedText || isSubmitting || (mode === "Text" && recordingRef.current)) {
       return;
     }
 
@@ -517,7 +490,7 @@ export function useWorkspaceController() {
     }
 
     if (
-      !canWriteSelectedHousehold &&
+      mode === "Text" && !canWriteSelectedHousehold &&
       !looksLikeFinanceQuestion(normalizedText)
     ) {
       setError(
@@ -547,14 +520,16 @@ export function useWorkspaceController() {
       );
 
       if (result.transaction) {
+        const saved = result.transactions?.length ? result.transactions : [result.transaction];
         setTransactions((current) => [
-          result.transaction!,
+          ...saved,
           ...current.filter(
-            (transaction) => transaction.id !== result.transaction!.id,
+            (transaction) => !saved.some(item => item.id === transaction.id),
           ),
         ]);
         await refreshDashboardAndTransactions(session.accessToken);
       }
+      if (result.goal) setGoals(current => [result.goal!, ...current.filter(goal => goal.id !== result.goal!.id)]);
     } catch (caughtError) {
       handleApiError(
         caughtError,

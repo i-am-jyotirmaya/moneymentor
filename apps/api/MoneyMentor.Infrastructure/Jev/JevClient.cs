@@ -40,7 +40,7 @@ public sealed class JevClient(HttpClient httpClient, IOptions<JevOptions> option
             throw new ArgumentException("At least one question is required.", nameof(questions));
         }
 
-        if (operation is not ("categorization" or "judgment_decision" or "memory_admission"))
+        if (operation is not ("categorization" or "judgment_decision" or "memory_admission" or "account_resolution"))
             throw new ArgumentOutOfRangeException(nameof(operation));
 
         using var message = new HttpRequestMessage(HttpMethod.Post, "v1/systemone");

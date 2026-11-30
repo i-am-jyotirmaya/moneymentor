@@ -31,6 +31,8 @@ public static class MoneyMentorTelemetry
     public static readonly Histogram<double> JobRunDuration = Meter.CreateHistogram<double>("spndrr.job.run_duration", "ms");
     public static readonly Counter<long> LlmRequests = Meter.CreateCounter<long>("spndrr.llm.requests");
     public static readonly Histogram<double> LlmRequestDuration = Meter.CreateHistogram<double>("spndrr.llm.request.duration", "ms");
+    public static readonly Counter<long> SpeechRequests = Meter.CreateCounter<long>("spndrr.stt.requests");
+    public static readonly Histogram<double> SpeechRequestDuration = Meter.CreateHistogram<double>("spndrr.stt.request.duration", "ms");
     public static readonly Counter<long> LlmInputTokens = Meter.CreateCounter<long>("spndrr.llm.input_tokens");
     public static readonly Counter<long> LlmOutputTokens = Meter.CreateCounter<long>("spndrr.llm.output_tokens");
     public static readonly Counter<long> LlmUsageMissing = Meter.CreateCounter<long>("spndrr.llm.usage_missing");

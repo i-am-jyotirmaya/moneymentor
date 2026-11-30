@@ -358,10 +358,18 @@ export class FinanceClient {
     if (!value || !["Responded", "NeedsClarification", "Unsupported", "Failed"].includes(value.status)
       || (value.assistantMessage !== null && typeof value.assistantMessage !== 'string')
       || !Array.isArray(value.errors) || !value.errors.every(error => typeof error === 'string')
-      || (value.transaction !== null && !isTransaction(value.transaction))) {
+      || (value.transaction !== null && !isTransaction(value.transaction))
+      || (value.transactions !== undefined && (!Array.isArray(value.transactions) || !value.transactions.every(isTransaction)))) {
       throw new ApiError("The assistant response could not be verified. Check recent transactions before sending again.", 0, "unknown");
     }
     return value;
+  }
+  async transcribeAudio(uri: string): Promise<string> {
+    const form = new FormData();
+    form.append('audio', { uri, name: 'recording.m4a', type: 'audio/mp4' } as unknown as Blob);
+    const result = await this.request<{ text: string }>('/api/assistant/transcribe', 'POST', form);
+    if (typeof result?.text !== 'string' || !result.text.trim() || result.text.length > 4000) throw new ApiError('No usable speech was captured.');
+    return result.text;
   }
   async createAccount(name: string, accountType: FinancialAccount["accountType"]) {
     const account = await this.request<FinancialAccount>("/api/financial-accounts", "POST", {
