@@ -13,6 +13,7 @@ import { TransactionEditor } from '../../src/workspace/transaction-editor';
 import { buildTransactionPatch, toTransactionEditForm, validateTransactionEdit, type TransactionEditForm } from '../../src/workspace/transactions-data';
 import { useSession } from '../../src/auth/session';
 import { PlaceholderInput } from '../../src/ui/AuthForm';
+import { Squircle } from '../../src/ui/Squircle';
 import { Chip, Icon, PressableScale, TxRow, useThemedStyles, type IconName } from '../../src/ui';
 import { useTheme, type ThemeValue } from '../../src/ui/ThemeProvider';
 import { useDockSpace } from '../../src/workspace/dock';
@@ -250,21 +251,23 @@ function AssistantChat() {
           <Text style={s.overline}>Or ask</Text>
           <View style={s.examples}>{askExamples.map(example => <Chip key={example} label={example} icon={{ android: 'forum', ios: 'bubble.left.and.bubble.right' }} onPress={() => fill(example)} />)}</View>
         </View> : messages.map((message, index) => message.role === 'user'
-          ? <View key={index} testID={`assistant-message-${index}`} style={[s.bubble, s.user]}><Text style={s.userText}>{message.text}</Text></View>
-          : <Animated.View key={index} entering={FadeInDown.duration(theme.motion.duration.base).reduceMotion(ReduceMotion.System)} testID={`assistant-message-${index}`} style={[s.bubble, s.assistant]}>
-            {message.transaction ? <View style={{ gap: 10 }}>
-              <TxRow tx={message.transaction} />
-              {message.undone
-                ? <View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'undo', ios: 'arrow.uturn.backward' }} size={18} color={theme.color.text2} /><Text style={[s.confirmText, { color: theme.color.text2 }]}>Removed from Transactions</Text></View>
-                : <><View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'check_circle', ios: 'checkmark.circle.fill' }} size={18} color={theme.color.income} /><Text style={s.confirmText}>Added to Transactions</Text></View>
-                  <View style={s.cardActions}>
-                    <SmallButton icon={{ android: 'edit', ios: 'pencil' }} label="Edit" disabled={busy || offline} onPress={() => openEditor(index)} />
-                    <SmallButton icon={{ android: 'undo', ios: 'arrow.uturn.backward' }} label="Undo" disabled={busy || offline} onPress={() => void undoLogged(index)} />
-                  </View></>}
-              {message.text ? <Text style={s.assistantText}>{message.text}</Text> : null}
-            </View> : <><Text style={s.assistantText}>{message.text}</Text>{message.addedToTransactions ? <Text style={s.confirmText} accessibilityLiveRegion="polite">Added to Transactions</Text> : null}</>}
+          ? <Squircle key={index} testID={`assistant-message-${index}`} style={[s.message, s.bubble, s.user]}><Text style={s.userText}>{message.text}</Text></Squircle>
+          : <Animated.View key={index} entering={FadeInDown.duration(theme.motion.duration.base).reduceMotion(ReduceMotion.System)} testID={`assistant-message-${index}`} style={s.message}>
+            <Squircle style={[s.bubble, s.assistant]}>
+              {message.transaction ? <View style={{ gap: 10 }}>
+                <TxRow tx={message.transaction} />
+                {message.undone
+                  ? <View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'undo', ios: 'arrow.uturn.backward' }} size={18} color={theme.color.text2} /><Text style={[s.confirmText, { color: theme.color.text2 }]}>Removed from Transactions</Text></View>
+                  : <><View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'check_circle', ios: 'checkmark.circle.fill' }} size={18} color={theme.color.income} /><Text style={s.confirmText}>Added to Transactions</Text></View>
+                    <View style={s.cardActions}>
+                      <SmallButton icon={{ android: 'edit', ios: 'pencil' }} label="Edit" disabled={busy || offline} onPress={() => openEditor(index)} />
+                      <SmallButton icon={{ android: 'undo', ios: 'arrow.uturn.backward' }} label="Undo" disabled={busy || offline} onPress={() => void undoLogged(index)} />
+                    </View></>}
+                {message.text ? <Text style={s.assistantText}>{message.text}</Text> : null}
+              </View> : <><Text style={s.assistantText}>{message.text}</Text>{message.addedToTransactions ? <Text style={s.confirmText} accessibilityLiveRegion="polite">Added to Transactions</Text> : null}</>}
+            </Squircle>
           </Animated.View>)}
-        {busy ? <View style={[s.bubble, s.assistant, s.pending]} accessible accessibilityRole="progressbar" accessibilityLabel="Sending message" accessibilityState={{ busy: true }} accessibilityLiveRegion="polite"><TypingDots /></View> : null}
+        {busy ? <Squircle style={[s.message, s.bubble, s.assistant, s.pending]} accessible accessibilityRole="progressbar" accessibilityLabel="Sending message" accessibilityState={{ busy: true }} accessibilityLiveRegion="polite"><TypingDots /></Squircle> : null}
       </ScrollView>
       <View style={s.composer}>
         {voiceActive ? <Text style={s.body} accessibilityLiveRegion="polite">
@@ -333,10 +336,11 @@ const makeStyles = (t: ThemeValue) => ({
   body: { ...t.type.bodyL, color: t.color.text2 },
   overline: { ...t.type.overline, color: t.color.text2, marginTop: 8 },
   examples: { gap: 10, alignItems: 'flex-start' as const },
-  bubble: { maxWidth: '86%' as const, paddingHorizontal: 16, paddingVertical: 12, borderRadius: t.radius.l },
+  message: { maxWidth: '86%' as const, alignSelf: 'flex-start' as const },
+  bubble: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: t.radius.l },
   user: { alignSelf: 'flex-end' as const, backgroundColor: t.color.primary, borderBottomRightRadius: 6 },
   userText: { ...t.type.bodyL, color: t.color.onPrimary },
-  assistant: { alignSelf: 'flex-start' as const, backgroundColor: t.color.surfaceRaised, borderBottomLeftRadius: 6, ...(t.scheme === 'dark' ? {} : t.elevation.level1) },
+  assistant: { backgroundColor: t.color.surfaceRaised, borderBottomLeftRadius: 6, ...(t.scheme === 'dark' ? {} : t.elevation.level1) },
   assistantText: { ...t.type.bodyL, color: t.color.text },
   confirm: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 6 },
   confirmText: { ...t.type.label, color: t.color.income },

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { TextInput, View } from 'react-native';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
+import { Squircle } from './Squircle';
 import { Text, defaultMaxFontSizeMultiplier, textStyleFor } from './Text';
 import { useTheme } from './ThemeProvider';
 
@@ -16,7 +17,7 @@ export function TextField({ label, value, onChangeText, error, helper, leading, 
   return (
     <View style={{ gap: space.s2 }}>
       <Text variant="label" accessible={false}>{label}</Text>
-      <View style={{ minHeight: 56, borderRadius: radius.m, borderWidth: focused ? 2 : 1,
+      <Squircle style={{ minHeight: 56, borderRadius: radius.m, borderWidth: focused ? 2 : 1,
         borderColor: error ? color.negative : focused ? color.primary : color.outlineStrong,
         flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.s4, gap: space.s2 }}>
         {leading}
@@ -27,7 +28,7 @@ export function TextField({ label, value, onChangeText, error, helper, leading, 
         {secure ? <IconButton label={revealed ? 'Hide password' : 'Show password'}
           icon={revealed ? { ios: 'eye.slash', android: 'visibility_off' } : { ios: 'eye', android: 'visibility' }}
           onPress={() => setRevealed(current => !current)} /> : trailing}
-      </View>
+      </Squircle>
       {(error || helper) && (
         <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: space.s2 }}>
           {error && <Icon name={{ ios: 'exclamationmark.circle', android: 'error' }} size={16} color="negative" />}

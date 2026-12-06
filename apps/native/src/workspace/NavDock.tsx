@@ -4,12 +4,13 @@ import { I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { layout, motion, radius, type } from '../ui/theme';
 import { useTheme } from '../ui/ThemeProvider';
+import { Squircle } from '../ui/Squircle';
 import { activeDockRoute, pillOffset, type DockRoute } from './navigation';
 import { showNavLabels } from './section-state';
 import { Icon } from './ui';
 
 const springIndicator = { ...motion.spring.indicator, reduceMotion: ReduceMotion.System };
-const dockGeometry = { inset: 12, tabGutter: 8, stretch: 4, labelHeight: 58, iconWidth: 64, iconHeight: 32 } as const;
+const dockGeometry = { inset: 12, cornerInset: 7, stretch: 4, iconWidth: 64, iconHeight: 32 } as const;
 
 export type NavDockRoute = { key: DockRoute; label: string; icon: SymbolViewProps['name'] };
 export type NavDockProps = { routes: readonly NavDockRoute[]; active: string; moreOpen: boolean; onPress: (key: DockRoute) => void };
@@ -20,9 +21,10 @@ export function NavDock({ routes, active, moreOpen, onPress }: NavDockProps) {
   const current = activeDockRoute(active, moreOpen);
   const index = Math.max(0, routes.findIndex(route => route.key === current));
   const [width, setWidth] = useState(0);
-  const availableWidth = Math.max(0, width / routes.length - dockGeometry.tabGutter);
+  const availableWidth = Math.max(0, width / routes.length - 2 * dockGeometry.cornerInset);
   const restingWidth = labels ? availableWidth : Math.min(availableWidth, dockGeometry.iconWidth);
-  const height = labels ? dockGeometry.labelHeight : dockGeometry.iconHeight;
+  const height = labels ? layout.navHeight - 2 * dockGeometry.cornerInset : dockGeometry.iconHeight;
+  const indicatorRadius = Math.min(radius.xl - dockGeometry.cornerInset, height / 2);
   const direction = I18nManager.isRTL ? -1 : 1;
   const x = useSharedValue(0);
   const pillWidth = useSharedValue(0);
@@ -49,10 +51,12 @@ export function NavDock({ routes, active, moreOpen, onPress }: NavDockProps) {
     transform: [{ translateX: direction * (x.value - pillWidth.value / 2) }],
   }));
   return <View style={dock.wrap} pointerEvents="box-none">
-    <View accessibilityRole="tablist" accessibilityLabel="Quick navigation" testID="nav-dock" onLayout={event => setWidth(event.nativeEvent.layout.width)}
+    <Squircle accessibilityRole="tablist" accessibilityLabel="Quick navigation" testID="nav-dock" onLayout={event => setWidth(event.nativeEvent.layout.width)}
       style={[dock.root, { backgroundColor: color.surfaceRaised }, elevation.level2]}>
       {width ? <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
-        style={[dock.pill, { backgroundColor: color.primary, height, top: (layout.navHeight - height) / 2 }, pill]} /> : null}
+        style={[dock.pill, { height, top: (layout.navHeight - height) / 2 }, pill]}>
+        <Squircle testID="nav-selection" style={{ flex: 1, borderRadius: indicatorRadius, backgroundColor: color.primary }} />
+      </Animated.View> : null}
       {routes.map(route => {
         const selected = route.key === current;
         const tintColor = selected ? color.onPrimary : color.text2;
@@ -63,14 +67,14 @@ export function NavDock({ routes, active, moreOpen, onPress }: NavDockProps) {
           {labels ? <Text numberOfLines={1} maxFontSizeMultiplier={1.4} style={[type.labelS, dock.label, { color: tintColor }, selected && dock.labelActive]}>{route.label}</Text> : null}
         </Pressable>;
       })}
-    </View>
+    </Squircle>
   </View>;
 }
 
 const dock = StyleSheet.create({
   wrap: { paddingHorizontal: dockGeometry.inset, paddingTop: 4, paddingBottom: dockGeometry.inset },
   root: { height: layout.navHeight, borderRadius: radius.xl, flexDirection: 'row' },
-  pill: { position: 'absolute', start: 0, borderRadius: radius.pill },
+  pill: { position: 'absolute', start: 0 },
   item: { flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, gap: 4 },
   label: { textAlign: 'center', maxWidth: '100%' },
   labelActive: { fontFamily: 'Inter_700Bold' },

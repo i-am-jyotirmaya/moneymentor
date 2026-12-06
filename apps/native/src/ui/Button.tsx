@@ -29,7 +29,7 @@ export function Button({ label, onPress, variant = 'filled', size = 'l', icon, l
   const theme = useTheme();
   const colors = buttonColors(theme, variant);
   return (
-    <PressableScale accessibilityRole="button" accessibilityLabel={label}
+    <PressableScale continuousCorners accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || loading, busy: loading }} onPress={onPress}
       disabled={disabled || loading} layer={variant === 'filled' ? 'on-primary' : 'primary'}
       pressedBackground={colors.pressed} style={{ alignSelf: fullWidth ? 'stretch' : 'flex-start', opacity: disabled ? 0.45 : 1 }}
