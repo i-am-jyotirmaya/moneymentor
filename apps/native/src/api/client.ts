@@ -364,12 +364,12 @@ export class FinanceClient {
     }
     return value;
   }
-  async transcribeAudio(uri: string): Promise<string> {
-    const form = new FormData();
-    form.append('audio', { uri, name: 'recording.m4a', type: 'audio/mp4' } as unknown as Blob);
-    const result = await this.request<{ text: string }>('/api/assistant/transcribe', 'POST', form);
-    if (typeof result?.text !== 'string' || !result.text.trim() || result.text.length > 4000) throw new ApiError('No usable speech was captured.');
-    return result.text;
+  async createTranscriptionSession(): Promise<{ token: string; version: string }> {
+    const session = await this.request<{ token: string; version: string }>(
+      '/api/assistant/transcription-session', 'POST',
+    );
+    if (!session?.token || !session.version) throw new ApiError('Could not start live transcription.');
+    return session;
   }
   async createAccount(name: string, accountType: FinancialAccount["accountType"]) {
     const account = await this.request<FinancialAccount>("/api/financial-accounts", "POST", {

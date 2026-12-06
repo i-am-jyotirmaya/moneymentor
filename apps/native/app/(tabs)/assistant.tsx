@@ -1,11 +1,13 @@
 import { useOffline } from '../../src/workspace/connection';
 import { useSectionLoad, useSections, useSectionBanner } from '../../src/workspace/sections';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
-import { useLocalSearchParams } from 'expo-router';
-import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
-import { File } from 'expo-file-system';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { AudioModule, useAudioStream } from 'expo-audio';
+import { CARTESIA_SAMPLE_RATE, openCartesiaTranscription } from '../../src/workspace/cartesia-live';
+import { createSpeechActivity } from '../../src/workspace/speech-activity';
+import { VoiceControl, WAVEFORM_BARS } from '../../src/workspace/voice-control';
 import type { CategoryCatalog, Transaction } from '../../src/api/models';
 import { TransactionEditor } from '../../src/workspace/transaction-editor';
 import { buildTransactionPatch, toTransactionEditForm, validateTransactionEdit, type TransactionEditForm } from '../../src/workspace/transactions-data';
@@ -33,11 +35,31 @@ function AssistantChat() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const [voiceStarting, setVoiceStarting] = useState(false);
+  const voiceActive = voiceStarting || recording;
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const voiceSession = useRef<ReturnType<typeof openCartesiaTranscription> | null>(null);
+  const speechActivity = useRef<ReturnType<typeof createSpeechActivity> | null>(null);
+  const waveform = useSharedValue<number[]>([]);
+  const { stream } = useAudioStream({
+    sampleRate: CARTESIA_SAMPLE_RATE,
+    channels: 1,
+    encoding: 'int16',
+    onBuffer: ({ data, sampleRate }) => {
+      const session = voiceSession.current;
+      if (!session) return;
+      session.send(data);
+      const activity = speechActivity.current?.(data, sampleRate);
+      if (!activity) return;
+      waveform.value = [...waveform.value.slice(1), activity.level];
+      if (activity.ended) void finishRecording();
+    },
+  });
   const recordingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const alive = useRef(true);
+  const focused = useRef(false);
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const root = useRef<ComponentRef<typeof View>>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
@@ -51,11 +73,41 @@ function AssistantChat() {
   const focusKey = `${compose ?? ''}:${at ?? ''}:${fillNonce}`;
   const autoFocus = !!at || fillNonce > 0;
   function fill(example: string) { setText(example); setFillNonce(n => n + 1); }
-  useEffect(() => { alive.current = true; return () => {
-    alive.current = false;
+  const cancelVoice = useCallback(() => {
     if (recordingTimer.current) clearTimeout(recordingTimer.current);
-    // Hook releases the recorder when the screen unmounts; never submit audio after leaving.
-  }; }, []);
+    speechActivity.current = null;
+    const session = voiceSession.current;
+    voiceSession.current = null;
+    session?.cancel();
+    if (stream.isStreaming) stream.stop();
+  }, [stream]);
+
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    return () => {
+      focused.current = false;
+      cancelVoice();
+      setVoiceStarting(false);
+      setRecording(false);
+      setLiveTranscript('');
+    };
+  }, [cancelVoice]));
+
+  useEffect(() => {
+    alive.current = true;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'background') return;
+      cancelVoice();
+      setVoiceStarting(false);
+      setRecording(false);
+      setLiveTranscript('');
+    });
+    return () => {
+      alive.current = false;
+      subscription.remove();
+      cancelVoice();
+    };
+  }, [cancelVoice]);
   useEffect(() => { setHistory(messages); }, [messages, setHistory]);
   async function submit(source = text, mode: 'Text' | 'Voice' = 'Text') {
     if (offline || !source.trim() || lock.current || !alive.current) return;
@@ -76,46 +128,83 @@ function AssistantChat() {
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   async function toggleRecording() {
-    if (offline || lock.current || Platform.OS === 'web') return;
-    lock.current = true;
-    setError(null);
-    if (!recording) {
-      try {
-        const permission = await AudioModule.requestRecordingPermissionsAsync();
-        if (!permission.granted || !alive.current) throw new Error('Microphone access is required.');
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-        await recorder.prepareToRecordAsync();
-        if (!alive.current) return;
-        recorder.record();
-        setRecording(true);
-        recordingTimer.current = setTimeout(() => void finishRecording(), 30000);
-      } catch { if (alive.current) setError('Could not start recording. Check microphone permissions.'); }
-      finally { lock.current = false; }
+    if (lock.current || Platform.OS === 'web') return;
+    if (recording) {
+      await finishRecording();
       return;
     }
-    lock.current = false;
-    await finishRecording();
+    if (offline) return;
+
+    lock.current = true;
+    Keyboard.dismiss();
+    setVoiceStarting(true);
+    setError(null);
+    waveform.value = Array(WAVEFORM_BARS).fill(0);
+    setLiveTranscript('');
+    try {
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
+      if (!permission.granted) throw new Error('Microphone access is required.');
+      let session = voiceSession.current;
+      if (!session?.available) {
+        session?.cancel();
+        const credentials = await client.createTranscriptionSession();
+        if (!alive.current || !focused.current || AppState.currentState !== 'active') return;
+        session = openCartesiaTranscription(credentials, setLiveTranscript, error => {
+          cancelVoice();
+          setRecording(false);
+          setError(error.message);
+        });
+        voiceSession.current = session;
+        await session.ready;
+      }
+      if (voiceSession.current !== session) return;
+      if (!session.begin()) throw new Error('The voice provider disconnected. Tap the microphone to retry.');
+      await stream.start();
+      if (voiceSession.current !== session) {
+        if (stream.isStreaming) stream.stop();
+        return;
+      }
+      speechActivity.current = createSpeechActivity();
+      setRecording(true);
+      recordingTimer.current = setTimeout(() => void finishRecording(), 30000);
+    } catch (caught) {
+      cancelVoice();
+      if (alive.current && AppState.currentState === 'active') {
+        setError(caught instanceof Error ? caught.message : 'Could not start live transcription.');
+      }
+    } finally {
+      lock.current = false;
+      if (alive.current) setVoiceStarting(false);
+    }
   }
   async function finishRecording() {
-    if (lock.current || !alive.current) return;
+    const session = voiceSession.current;
+    if (lock.current || !alive.current || !session) return;
+
     lock.current = true;
     if (recordingTimer.current) clearTimeout(recordingTimer.current);
-    setRecording(false); setBusy(true);
-    let uri: string | null = null;
+    speechActivity.current = null;
+    setRecording(false);
+    setBusy(true);
+    let transcript = '';
     try {
-      await recorder.stop();
-      uri = recorder.uri;
-      if (!uri) throw new Error('No audio captured');
-      const transcript = await client.transcribeAudio(uri);
-      lock.current = false;
-      if (alive.current) await submit(transcript, 'Voice');
-    } catch (caught) { if (alive.current) setError(assistantError(caught)); }
-    finally {
-      if (uri) { try { new File(uri).delete(); } catch { /* Cache eviction may already have removed it. */ } }
-      await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
+      stream.stop();
+      transcript = await session.finish();
+      if (!transcript) throw new Error('No speech was detected. Try again.');
+    } catch (caught) {
+      if (alive.current && voiceSession.current === session) {
+        setError(caught instanceof Error ? caught.message : 'Could not finish live transcription.');
+      }
+    } finally {
+      if (voiceSession.current === session) {
+        setLiveTranscript('');
+      } else {
+        transcript = '';
+      }
       lock.current = false;
       if (alive.current) setBusy(false);
     }
+    if (transcript && alive.current && focused.current) await submit(transcript, 'Voice');
   }
   const [editor, setEditor] = useState<{ index: number; transaction: Transaction; form: TransactionEditForm; catalog: CategoryCatalog | null } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -177,18 +266,25 @@ function AssistantChat() {
           </Animated.View>)}
         {busy ? <View style={[s.bubble, s.assistant, s.pending]} accessible accessibilityRole="progressbar" accessibilityLabel="Sending message" accessibilityState={{ busy: true }} accessibilityLiveRegion="polite"><TypingDots /></View> : null}
       </ScrollView>
-      <View style={s.composer}>{recording ? <Text accessibilityLiveRegion="polite" style={s.body}>Listening… Tap the microphone again to send. Audio is transcribed by Cartesia and text parsed by OpenRouter.</Text> : null}{error && !offline && !banner ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}<View style={s.inputRow}>
-        <PlaceholderInput key={focusKey} autoFocus={autoFocus} testID="assistant-input" accessibilityLabel="Message Spndrr"
-          wrapperStyle={s.inputWrapper} style={[s.inputText, s.input, Platform.OS === 'ios' && !text && s.emptyInput]}
-          placeholderStyle={s.inputText}
-          placeholderOverlayStyle={s.inputPlaceholderOverlay} multiline maxLength={4000} editable={!offline}
-          placeholder={placeholder} placeholderTextColor={theme.color.text3} value={text} onChangeText={setText} />
-        {Platform.OS !== 'web' ? <Pressable accessibilityRole="button" testID="assistant-mic" accessibilityLabel={recording ? 'Stop voice input' : 'Start voice input'} disabled={busy || offline} onPress={() => void toggleRecording()} style={s.send}>
-          <Icon name={recording ? { android: 'stop', ios: 'stop.fill' } : { android: 'mic', ios: 'mic.fill' }} color={theme.color.onPrimary} />
-        </Pressable> : null}
-        <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'} accessibilityState={{ disabled: busy || offline || recording, busy }} disabled={busy || offline || recording} accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()} style={[s.send, (busy || !text.trim()) && { opacity: 0.6 }]}>
-          <Icon name={{ android: 'arrow_upward', ios: 'arrow.up' }} color={theme.color.onPrimary} />
-        </Pressable>
+      <View style={s.composer}>
+        {voiceActive ? <Text style={s.body} accessibilityLiveRegion="polite">
+          {recording ? 'Listening… Pause to send, or tap Stop.' : 'Wait for Listening before speaking.'}
+        </Text> : null}
+        {liveTranscript ? <Text testID="assistant-live-transcript" accessibilityLiveRegion="polite" style={s.liveTranscript} numberOfLines={4}>{liveTranscript}</Text> : null}
+        {error && !offline && !banner ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
+        <View style={s.inputRow}>
+          <VoiceControl active={voiceActive} recording={recording} levels={waveform}
+            disabled={voiceStarting || busy || (offline && !recording)}
+            onPress={() => void toggleRecording()}>
+            <PlaceholderInput key={focusKey} autoFocus={autoFocus} testID="assistant-input" accessibilityLabel="Message Spndrr"
+              wrapperStyle={s.inputWrapper} style={[s.inputText, s.input, Platform.OS === 'ios' && !text && s.emptyInput]}
+              placeholderStyle={s.inputText}
+              placeholderOverlayStyle={s.inputPlaceholderOverlay} multiline maxLength={4000} editable={!offline && !voiceActive}
+              placeholder={placeholder} placeholderTextColor={theme.color.text3} value={text} onChangeText={setText} />
+          </VoiceControl>
+          <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'} accessibilityState={{ disabled: busy || offline || voiceActive, busy }} disabled={busy || offline || voiceActive} accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()} style={[s.send, (busy || !text.trim()) && { opacity: 0.6 }]}>
+            <Icon name={{ android: 'arrow_upward', ios: 'arrow.up' }} color={theme.color.onPrimary} />
+          </Pressable>
       </View></View>
     </KeyboardAvoidingView>
     {editor ? <TransactionEditor transaction={editor.transaction} catalog={editor.catalog} form={editor.form} setForm={form => setEditor({ ...editor, form })} saving={busy} error={editorError}
@@ -256,6 +352,7 @@ const makeStyles = (t: ThemeValue) => ({
   // iOS can measure the last native text after a programmatic clear.
   emptyInput: { height: Math.max(inputMinHeight, Math.ceil(t.type.body.lineHeight * t.fontScale) + 2 * (inputInsets.vertical + inputInsets.border)) },
   inputText: { ...t.type.body, includeFontPadding: false },
+  liveTranscript: { ...t.type.body, color: t.color.text },
   inputPlaceholderOverlay: { top: inputInsets.vertical + inputInsets.border,
     left: inputInsets.horizontal + inputInsets.border, right: inputInsets.horizontal + inputInsets.border },
   send: { height: 56, width: 56, borderRadius: 28, backgroundColor: t.color.primary, alignItems: 'center' as const, justifyContent: 'center' as const },
