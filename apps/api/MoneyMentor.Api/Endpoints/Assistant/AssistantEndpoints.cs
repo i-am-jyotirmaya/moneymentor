@@ -24,7 +24,20 @@ public static class AssistantEndpoints
             .WithName("TranscribeAssistantAudio")
             .DisableAntiforgery(); // Authenticated bearer-token API, not a cookie-authenticated form.
 
+        group.MapPost("/transcription-session", CreateTranscriptionSessionAsync)
+            .WithName("CreateAssistantTranscriptionSession");
+
         return group;
+    }
+
+    private static async Task<IResult> CreateTranscriptionSessionAsync(IVoiceTranscriptionSessionIssuer issuer,
+        HttpContext context, CancellationToken ct)
+    {
+        if (AppUserIdentityFactory.FromPrincipal(context.User) is null) return Results.Unauthorized();
+
+        context.Response.Headers.CacheControl = "no-store";
+        try { return Results.Ok(await issuer.CreateAsync(ct)); }
+        catch (VoiceProviderException exception) { return ProviderProblem(exception); }
     }
 
     private static async Task<IResult> TranscribeAsync(IFormFile audio, string? language,

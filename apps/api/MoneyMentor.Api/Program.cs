@@ -37,6 +37,28 @@ if (int.TryParse(platformPort, out var parsedPort) && parsedPort is > 0 and <= 6
 }
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Environment.IsDevelopment())
+{
+    var localProviderPath = Path.Combine(builder.Environment.ContentRootPath, ".env.local");
+    if (File.Exists(localProviderPath))
+    {
+        using var localProviderFile = File.OpenRead(localProviderPath);
+        var localProviders = new ConfigurationBuilder().AddIniStream(localProviderFile).Build();
+        string[] localProviderKeys =
+        [
+            "CARTESIA_API_KEY", "CARTESIA_MODEL", "CARTESIA_LANGUAGE",
+            "OPENROUTER_API_KEY", "OPENROUTER_PRESET", "JEV_API_KEY"
+        ];
+
+        foreach (var key in localProviderKeys)
+        {
+            if (builder.Configuration[key] is null && localProviders[key] is { Length: > 0 } value)
+            {
+                builder.Configuration[key] = value;
+            }
+        }
+    }
+}
 builder.Logging.AddCloudWatchConsole();
 const string WebCorsPolicy = "MoneyMentorWeb";
 var allowedOrigins = ResolveAllowedOrigins(builder.Configuration);

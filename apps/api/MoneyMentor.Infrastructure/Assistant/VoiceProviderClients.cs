@@ -11,6 +11,7 @@ public sealed class VoiceProviderOptions
 {
     public string? CartesiaApiKey { get; set; }
     public string CartesiaVersion { get; set; } = "2026-03-01";
+    public string CartesiaStreamingVersion { get; set; } = "2026-08-14";
     public string CartesiaModel { get; set; } = "ink-whisper";
     public string CartesiaLanguage { get; set; } = "en";
     public string? OpenRouterApiKey { get; set; }
@@ -39,6 +40,28 @@ public sealed class CartesiaVoiceTranscriber(HttpClient http, IOptions<VoiceProv
         var transcript = text.GetString()!.Trim();
         if (transcript.Length is 0 or > 4000) throw new VoiceProviderException("No usable speech was captured. Please try again.");
         return transcript;
+    }
+}
+
+public sealed class CartesiaTranscriptionSessionIssuer(HttpClient http, IOptions<VoiceProviderOptions> options)
+    : IVoiceTranscriptionSessionIssuer
+{
+    public async Task<VoiceTranscriptionSession> CreateAsync(CancellationToken ct)
+    {
+        var config = options.Value;
+        if (string.IsNullOrWhiteSpace(config.CartesiaApiKey))
+            throw new VoiceProviderException("Voice transcription is not configured.", true);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "access-token");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.CartesiaApiKey);
+        request.Headers.Add("Cartesia-Version", config.CartesiaVersion);
+        request.Content = JsonContent.Create(new { grants = new { stt = true }, expires_in = 60 });
+        using var body = await VoiceProviderHttp.SendAsync(http, request, "cartesia", "transcription_session", ct);
+        if (!body.RootElement.TryGetProperty("token", out var token)
+            || token.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(token.GetString()))
+            throw new VoiceProviderException("The transcription provider did not issue an access token.");
+
+        return new VoiceTranscriptionSession(token.GetString()!, config.CartesiaStreamingVersion);
     }
 }
 
