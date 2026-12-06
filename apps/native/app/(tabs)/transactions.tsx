@@ -127,8 +127,8 @@ function TransactionScreen() {
       {data.trash.map(t => <View key={t.id} style={s.trashRow}><View style={{ flex: 1 }}><Text style={s.trashName}>{t.reason ?? t.description ?? t.categoryName ?? 'Transaction'}</Text><Text style={s.tileLabel}>{formatMoney(t.amount, t.currencyCode)} · purge {t.purgeAfter ? formatDate(t.purgeAfter) : 'in 30 days'}</Text></View><Action write title="Restore" disabled={!canWrite || busy} onPress={() => void mutate(t, 'restore')} /></View>)}
     </Card> : null}
   </ScrollView>
-    {canWrite ? <PressableScale testID="transactions-add" onPress={() => router.navigate({ pathname: '/(tabs)/assistant', params: { compose: 'log', at: String(Date.now()) } })} accessibilityRole="button" accessibilityLabel="Add transaction" layer="on-primary"
-      style={[s.fab, { bottom: dock + 12 }, theme.elevation.level2]}><Icon name={{ android: 'add', ios: 'plus' }} color={theme.color.onPrimary} /><Text style={s.fabLabel}>Add</Text></PressableScale> : null}
+    {canWrite ? <PressableScale continuousCorners testID="transactions-add" onPress={() => router.navigate({ pathname: '/(tabs)/assistant', params: { compose: 'log', at: String(Date.now()) } })} accessibilityRole="button" accessibilityLabel="Add transaction" layer="on-primary"
+      style={[s.fabPosition, { bottom: dock + 12 }]} contentStyle={[s.fab, theme.elevation.level2]}><Icon name={{ android: 'add', ios: 'plus' }} color={theme.color.onPrimary} /><Text style={s.fabLabel}>Add</Text></PressableScale> : null}
     {undo ? <View style={[s.toast, { bottom: dock + 12 }]} accessibilityLiveRegion="polite"><Text style={s.toastText}>Moved to Recently Deleted.</Text><Action write title="Undo" disabled={!canWrite || busy} onPress={() => void mutate(undo, 'restore')} /><Action title="×" label="Dismiss undo" onPress={() => setUndo(null)} /></View> : null}
     <Choice hidden open={monthMenu} setOpen={setMonthMenu} label="Transaction month" value={month} options={getMonthOptions(month).map(value => ({ value, label: formatMonthKey(value) }))} onChange={changeMonth} />
     {editor && canWrite ? <TransactionEditor transaction={editor.transaction} catalog={data?.catalog ?? null} form={editor.form} setForm={form => setEditor({ ...editor, form })} saving={busy} error={error} close={() => setEditor(null)} save={() => void mutate(editor.transaction, 'save')}
@@ -151,7 +151,7 @@ const makeStyles = (t: ThemeValue) => ({
   monthButton: { minHeight: 48, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, paddingHorizontal: 8, flexShrink: 1 },
   month: { ...t.type.title, color: t.color.text, flexShrink: 1 },
   tiles: { flexDirection: 'row' as const, gap: 12, flexWrap: 'wrap' as const },
-  tile: { flex: 1, minWidth: 140, gap: 6 },
+  tile: { flex: 1, minWidth: 140, gap: 6, borderRadius: t.radius.l },
   tileHead: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 6 },
   tileLabel: { ...t.type.caption, color: t.color.text2 },
   group: { gap: 2 },
@@ -160,7 +160,8 @@ const makeStyles = (t: ThemeValue) => ({
   pager: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const },
   trashRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
   trashName: { ...t.type.label, color: t.color.text },
-  fab: { position: 'absolute' as const, right: t.layout.gutter, height: 56, paddingHorizontal: 20, borderRadius: t.radius.l, backgroundColor: t.color.primary, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
+  fabPosition: { position: 'absolute' as const, right: t.layout.gutter },
+  fab: { minHeight: 56, paddingHorizontal: 20, borderRadius: t.radius.m, backgroundColor: t.color.primary, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
   fabLabel: { ...t.type.label, color: t.color.onPrimary },
   toast: { position: 'absolute' as const, left: t.layout.gutter, right: t.layout.gutter, minHeight: 56, borderRadius: t.radius.m, backgroundColor: t.color.text, flexDirection: 'row' as const, alignItems: 'center' as const, paddingLeft: 16, gap: 4 },
   toastText: { ...t.type.label, color: t.color.bg, flex: 1 },
