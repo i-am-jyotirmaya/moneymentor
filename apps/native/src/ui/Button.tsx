@@ -28,12 +28,13 @@ export function Button({ label, onPress, variant = 'filled', size = 'l', icon, l
 }) {
   const theme = useTheme();
   const colors = buttonColors(theme, variant);
+  const minHeight = size === 'l' ? 56 : 48;
   return (
     <PressableScale continuousCorners accessibilityRole="button" accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || loading, busy: loading }} onPress={onPress}
       disabled={disabled || loading} layer={variant === 'filled' ? 'on-primary' : 'primary'}
       pressedBackground={colors.pressed} style={{ alignSelf: fullWidth ? 'stretch' : 'flex-start', opacity: disabled ? 0.45 : 1 }}
-      contentStyle={{ minHeight: size === 'l' ? 56 : 48, borderRadius: theme.radius.l, paddingHorizontal: theme.space.s5,
+      contentStyle={{ minHeight, borderRadius: minHeight / 4, paddingHorizontal: theme.space.s5,
         paddingVertical: theme.space.s3, flexDirection: 'row', alignItems: 'center', gap: theme.space.s3,
         backgroundColor: colors.background, borderColor: colors.border, borderWidth: variant === 'outline' ? 1 : 0 }}>
       {loading ? <ActivityIndicator color={colors.text} /> : icon && <Icon name={icon} size={20} color={foreground[variant]} />}

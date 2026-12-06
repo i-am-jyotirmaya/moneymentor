@@ -10,7 +10,10 @@ import { showNavLabels } from './section-state';
 import { Icon } from './ui';
 
 const springIndicator = { ...motion.spring.indicator, reduceMotion: ReduceMotion.System };
-const dockGeometry = { inset: 12, cornerInset: 7, stretch: 4, iconWidth: 64, iconHeight: 32 } as const;
+const dockGeometry = {
+  inset: 12, radius: radius.l, indicatorInset: 4, labelInset: 5,
+  stretch: 4, iconWidth: 64, iconHeight: 32,
+} as const;
 
 export type NavDockRoute = { key: DockRoute; label: string; icon: SymbolViewProps['name'] };
 export type NavDockProps = { routes: readonly NavDockRoute[]; active: string; moreOpen: boolean; onPress: (key: DockRoute) => void };
@@ -21,10 +24,12 @@ export function NavDock({ routes, active, moreOpen, onPress }: NavDockProps) {
   const current = activeDockRoute(active, moreOpen);
   const index = Math.max(0, routes.findIndex(route => route.key === current));
   const [width, setWidth] = useState(0);
-  const availableWidth = Math.max(0, width / routes.length - 2 * dockGeometry.cornerInset);
+  const availableWidth = Math.max(0, width / routes.length - 2 * dockGeometry.indicatorInset);
   const restingWidth = labels ? availableWidth : Math.min(availableWidth, dockGeometry.iconWidth);
-  const height = labels ? layout.navHeight - 2 * dockGeometry.cornerInset : dockGeometry.iconHeight;
-  const indicatorRadius = Math.min(radius.xl - dockGeometry.cornerInset, height / 2);
+  const height = labels ? layout.navHeight - 2 * dockGeometry.indicatorInset : dockGeometry.iconHeight;
+  // The native curve needs space beyond the radius to reach full smoothing.
+  const indicatorRadius = Math.min(dockGeometry.radius - dockGeometry.indicatorInset, height / 4, restingWidth / 4);
+  const labelWidth = Math.max(0, restingWidth - 2 * dockGeometry.labelInset);
   const direction = I18nManager.isRTL ? -1 : 1;
   const x = useSharedValue(0);
   const pillWidth = useSharedValue(0);
@@ -64,7 +69,10 @@ export function NavDock({ routes, active, moreOpen, onPress }: NavDockProps) {
           accessibilityState={{ selected, ...(route.key === 'more' ? { expanded: moreOpen } : {}) }} onPress={() => onPress(route.key)}
           style={({ pressed }) => [dock.item, pressed && dock.pressed]}>
           <Icon name={route.icon} tintColor={tintColor} />
-          {labels ? <Text numberOfLines={1} maxFontSizeMultiplier={1.4} style={[type.labelS, dock.label, { color: tintColor }, selected && dock.labelActive]}>{route.label}</Text> : null}
+          {labels && labelWidth > 0 ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
+            maxFontSizeMultiplier={1.4} style={[type.labelS, dock.label, { color: tintColor, width: labelWidth }, selected && dock.labelActive]}>
+            {route.label}
+          </Text> : null}
         </Pressable>;
       })}
     </Squircle>
@@ -73,10 +81,10 @@ export function NavDock({ routes, active, moreOpen, onPress }: NavDockProps) {
 
 const dock = StyleSheet.create({
   wrap: { paddingHorizontal: dockGeometry.inset, paddingTop: 4, paddingBottom: dockGeometry.inset },
-  root: { height: layout.navHeight, borderRadius: radius.xl, flexDirection: 'row' },
+  root: { height: layout.navHeight, borderRadius: dockGeometry.radius, flexDirection: 'row' },
   pill: { position: 'absolute', start: 0 },
-  item: { flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, gap: 4 },
-  label: { textAlign: 'center', maxWidth: '100%' },
+  item: { flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  label: { textAlign: 'center' },
   labelActive: { fontFamily: 'Inter_700Bold' },
   pressed: { opacity: 0.7 },
 });

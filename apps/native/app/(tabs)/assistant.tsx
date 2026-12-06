@@ -14,6 +14,7 @@ import { buildTransactionPatch, toTransactionEditForm, validateTransactionEdit, 
 import { useSession } from '../../src/auth/session';
 import { PlaceholderInput } from '../../src/ui/AuthForm';
 import { Squircle } from '../../src/ui/Squircle';
+import { useToast } from '../../src/ui/Toast';
 import { Chip, Icon, PressableScale, TxRow, useThemedStyles, type IconName } from '../../src/ui';
 import { useTheme, type ThemeValue } from '../../src/ui/ThemeProvider';
 import { useDockSpace } from '../../src/workspace/dock';
@@ -26,6 +27,7 @@ export default function Assistant() {
 }
 function AssistantChat() {
   const { client } = useSession();
+  const toast = useToast();
   const workspace = useWorkspace();
   const offline = useOffline();
   const banner = useSectionBanner('assistant');
@@ -37,8 +39,11 @@ function AssistantChat() {
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [voiceStarting, setVoiceStarting] = useState(false);
+  const [voiceFinishing, setVoiceFinishing] = useState(false);
   const voiceActive = voiceStarting || recording;
+  const voiceInput = voiceActive || voiceFinishing;
   const [liveTranscript, setLiveTranscript] = useState('');
+  const composerText = voiceInput ? liveTranscript : text;
   const voiceSession = useRef<ReturnType<typeof openCartesiaTranscription> | null>(null);
   const speechActivity = useRef<ReturnType<typeof createSpeechActivity> | null>(null);
   const waveform = useSharedValue<number[]>([]);
@@ -90,6 +95,7 @@ function AssistantChat() {
       cancelVoice();
       setVoiceStarting(false);
       setRecording(false);
+      setVoiceFinishing(false);
       setLiveTranscript('');
     };
   }, [cancelVoice]));
@@ -101,6 +107,7 @@ function AssistantChat() {
       cancelVoice();
       setVoiceStarting(false);
       setRecording(false);
+      setVoiceFinishing(false);
       setLiveTranscript('');
     });
     return () => {
@@ -118,14 +125,17 @@ function AssistantChat() {
     }
     lock.current = true; setBusy(true); setError(null);
     const request = { ...buildAssistantRequest(source, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR', workspace.householdId), inputMode: mode };
-    setMessages(current => [...current, userMessage(source)]); setText('');
+    setMessages(current => [...current, userMessage(source)]);
+    if (mode === 'Text') setText('');
     try {
       const result = await client.sendAssistant(request);
       if (result.transaction) workspace.retry();
       if (alive.current) setMessages(current => [...current, ...(result.transactions && result.transactions.length > 1
         ? result.transactions.map((transaction, index) => responseMessage({ ...result, status: 'Responded', transaction, assistantMessage: index === result.transactions!.length - 1 ? result.assistantMessage : null }))
         : [responseMessage(result)])]);
-    } catch (caught) { if (alive.current) setError(assistantError(caught)); }
+    } catch (caught) {
+      if (alive.current && focused.current) toast.show({ message: assistantError(caught), tone: 'negative' });
+    }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   async function toggleRecording() {
@@ -153,7 +163,8 @@ function AssistantChat() {
         session = openCartesiaTranscription(credentials, setLiveTranscript, error => {
           cancelVoice();
           setRecording(false);
-          setError(error.message);
+          setLiveTranscript('');
+          if (focused.current) toast.show({ message: error.message, tone: 'negative' });
         });
         voiceSession.current = session;
         await session.ready;
@@ -170,8 +181,9 @@ function AssistantChat() {
       recordingTimer.current = setTimeout(() => void finishRecording(), 30000);
     } catch (caught) {
       cancelVoice();
-      if (alive.current && AppState.currentState === 'active') {
-        setError(caught instanceof Error ? caught.message : 'Could not start live transcription.');
+      if (alive.current && focused.current && AppState.currentState === 'active') {
+        setLiveTranscript('');
+        toast.show({ message: caught instanceof Error ? caught.message : 'Could not start live transcription.', tone: 'negative' });
       }
     } finally {
       lock.current = false;
@@ -186,7 +198,7 @@ function AssistantChat() {
     if (recordingTimer.current) clearTimeout(recordingTimer.current);
     speechActivity.current = null;
     setRecording(false);
-    setBusy(true);
+    setVoiceFinishing(true);
     let transcript = '';
     try {
       stream.stop();
@@ -194,7 +206,7 @@ function AssistantChat() {
       if (!transcript) throw new Error('No speech was detected. Try again.');
     } catch (caught) {
       if (alive.current && voiceSession.current === session) {
-        setError(caught instanceof Error ? caught.message : 'Could not finish live transcription.');
+        toast.show({ message: caught instanceof Error ? caught.message : 'Could not finish live transcription.', tone: 'negative' });
       }
     } finally {
       if (voiceSession.current === session) {
@@ -203,7 +215,7 @@ function AssistantChat() {
         transcript = '';
       }
       lock.current = false;
-      if (alive.current) setBusy(false);
+      if (alive.current) setVoiceFinishing(false);
     }
     if (transcript && alive.current && focused.current) await submit(transcript, 'Voice');
   }
@@ -240,7 +252,7 @@ function AssistantChat() {
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   const conversation = hasConversation(messages);
-  const placeholder = offline ? "You're offline" : 'Log a spend or ask…';
+  const placeholder = offline ? "You're offline" : voiceInput ? 'Voice transcript…' : 'Log a spend or ask…';
   return <View ref={root} testID="assistant-screen" style={[s.fill, { paddingBottom: dock }]} onLayout={() => root.current?.measureInWindow((_x, y) => setKeyboardOffset(y))}>
     <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset}>
       <ScrollView ref={list} style={{ flex: 1 }} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled" onContentSizeChange={() => conversation && list.current?.scrollToEnd({ animated: true })} onLayout={() => conversation && list.current?.scrollToEnd({ animated: false })}>
@@ -273,22 +285,25 @@ function AssistantChat() {
         {voiceActive ? <Text style={s.body} accessibilityLiveRegion="polite">
           {recording ? 'Listening… Pause to send, or tap Stop.' : 'Wait for Listening before speaking.'}
         </Text> : null}
-        {liveTranscript ? <Text testID="assistant-live-transcript" accessibilityLiveRegion="polite" style={s.liveTranscript} numberOfLines={4}>{liveTranscript}</Text> : null}
         {error && !offline && !banner ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
-        <View style={s.inputRow}>
-          <VoiceControl active={voiceActive} recording={recording} levels={waveform}
-            disabled={voiceStarting || busy || (offline && !recording)}
-            onPress={() => void toggleRecording()}>
-            <PlaceholderInput key={focusKey} autoFocus={autoFocus} testID="assistant-input" accessibilityLabel="Message Spndrr"
-              wrapperStyle={s.inputWrapper} style={[s.inputText, s.input, Platform.OS === 'ios' && !text && s.emptyInput]}
-              placeholderStyle={s.inputText}
-              placeholderOverlayStyle={s.inputPlaceholderOverlay} multiline maxLength={4000} editable={!offline && !voiceActive}
-              placeholder={placeholder} placeholderTextColor={theme.color.text3} value={text} onChangeText={setText} />
-          </VoiceControl>
-          <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'} accessibilityState={{ disabled: busy || offline || voiceActive, busy }} disabled={busy || offline || voiceActive} accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()} style={[s.send, (busy || !text.trim()) && { opacity: 0.6 }]}>
-            <Icon name={{ android: 'arrow_upward', ios: 'arrow.up' }} color={theme.color.onPrimary} />
-          </Pressable>
-      </View></View>
+        <VoiceControl active={voiceActive} recording={recording} levels={waveform}
+          disabled={voiceStarting || voiceFinishing || busy || (offline && !recording)}
+          onPress={() => void toggleRecording()}
+          sendButton={
+            <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'}
+              accessibilityState={{ disabled: busy || offline || voiceInput, busy }} disabled={busy || offline || voiceInput}
+              accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()}
+              style={[s.send, (busy || voiceInput || !text.trim()) && { opacity: 0.6 }]}>
+              <Icon name={{ android: 'arrow_upward', ios: 'arrow.up' }} color={theme.color.onPrimary} />
+            </Pressable>
+          }>
+          <PlaceholderInput key={focusKey} autoFocus={autoFocus} testID="assistant-input" accessibilityLabel="Message Spndrr"
+            wrapperStyle={s.inputWrapper} style={[s.inputText, s.input, Platform.OS === 'ios' && !composerText && s.emptyInput]}
+            placeholderStyle={s.inputText} placeholderOverlayStyle={s.inputPlaceholderOverlay}
+            multiline maxLength={4000} editable={!offline && !voiceInput}
+            placeholder={placeholder} placeholderTextColor={theme.color.text3} value={composerText} onChangeText={setText} />
+        </VoiceControl>
+      </View>
     </KeyboardAvoidingView>
     {editor ? <TransactionEditor transaction={editor.transaction} catalog={editor.catalog} form={editor.form} setForm={form => setEditor({ ...editor, form })} saving={busy} error={editorError}
       close={() => setEditor(null)} save={() => void saveEditor()} onDelete={() => { const index = editor.index; setEditor(null); void undoLogged(index); }} /> : null}
@@ -348,15 +363,13 @@ const makeStyles = (t: ThemeValue) => ({
   pending: { minWidth: 72 },
   error: { ...t.type.body, color: t.color.negative, backgroundColor: t.color.negativeContainer, borderRadius: t.radius.m, padding: 12 },
   composer: { paddingHorizontal: t.layout.gutter, paddingVertical: 8, gap: 8 },
-  inputRow: { flexDirection: 'row' as const, alignItems: 'flex-end' as const, gap: 10 },
-  inputWrapper: { flex: 1, minWidth: 0 },
+  inputWrapper: { minWidth: 0 },
   input: { minHeight: inputMinHeight, maxHeight: 120, borderRadius: 28, backgroundColor: t.scheme === 'dark' ? t.color.surfaceRaised : t.color.surface,
     borderColor: t.color.outline, borderWidth: inputInsets.border, paddingHorizontal: inputInsets.horizontal,
     paddingVertical: inputInsets.vertical, textAlignVertical: 'top' as const, color: t.color.text },
   // iOS can measure the last native text after a programmatic clear.
   emptyInput: { height: Math.max(inputMinHeight, Math.ceil(t.type.body.lineHeight * t.fontScale) + 2 * (inputInsets.vertical + inputInsets.border)) },
   inputText: { ...t.type.body, includeFontPadding: false },
-  liveTranscript: { ...t.type.body, color: t.color.text },
   inputPlaceholderOverlay: { top: inputInsets.vertical + inputInsets.border,
     left: inputInsets.horizontal + inputInsets.border, right: inputInsets.horizontal + inputInsets.border },
   send: { height: 56, width: 56, borderRadius: 28, backgroundColor: t.color.primary, alignItems: 'center' as const, justifyContent: 'center' as const },
