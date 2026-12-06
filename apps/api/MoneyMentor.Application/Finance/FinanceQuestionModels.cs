@@ -10,7 +10,8 @@ public enum FinanceQuestionKind
     Unknown,
     SpendingTotal,
     SpendingBreakdown,
-    IncomeTotal
+    IncomeTotal,
+    SemanticSearch
 }
 
 // Bounded provider output: never accepts SQL, identity, scope or monetary results.
@@ -20,7 +21,8 @@ public sealed record FinanceQueryPlan(
     string? PeriodEnd = null,
     string? Category = null,
     string? Merchant = null,
-    string? Account = null);
+    string? Account = null,
+    string? Topic = null);
 
 public sealed record FinanceQuestionRequest(
     string Text,

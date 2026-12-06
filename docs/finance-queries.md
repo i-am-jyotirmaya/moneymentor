@@ -19,7 +19,13 @@ The PostgreSQL reader checks household membership, deletion state and personal/h
 
 The existing assistant finance-answer contract returns the operation, actual period, currency, amount and category breakdown alongside the text. The native and web clients continue to display the text; richer answer cards are a follow-up.
 
-No migration, additional provider or embeddings are required for this phase. Queries read current transaction data, never LLM-generated numbers.
+Exact queries read current transaction data, never LLM-generated numbers.
+
+## Semantic search preview
+
+Set `FinanceQueries__SemanticSearchEnabled=true` and configure the existing OpenAI embedding API key after applying the transaction semantic index migration and reviewing consent. The default is disabled. A worker indexes ten eligible transactions every ten minutes, only for active household members with current privacy consent. Only description and merchant name are embedded; raw transcripts, amounts and account identifiers are not sent. Updated rows are reindexed, and hard deletion cascades to the index.
+
+The voice preset can select `semantic_search` with the existing inclusive dates and a required `topic` (e.g. wedding preparations). Search is restricted to the requesting user's own visible expenses, and returns up to ten possible matches, never a total. Missing or stale embeddings are excluded. The similarity threshold is provisional and needs relevance benchmarking.
 
 ## Validation
 
@@ -28,5 +34,5 @@ Run `dotnet test apps/api/MoneyMentor.Application.Tests/MoneyMentor.Application.
 ## Next milestones
 
 - Add comparison, largest transaction and other explicit structured operations; improve typed multilingual interpretation.
-- Add pgvector embeddings and a tenant-scoped backfill for semantic transaction/context searches. Keep numerical aggregation deterministic and never treat nearest-neighbor retrieval as a complete expense population.
+- Benchmark semantic retrieval and improve backfill throughput. Keep numerical aggregation deterministic and never treat nearest-neighbor retrieval as a complete expense population.
 - Add conversation context, finance answer cards, and operational metrics including query latency and invalid/unsupported-plan counts.

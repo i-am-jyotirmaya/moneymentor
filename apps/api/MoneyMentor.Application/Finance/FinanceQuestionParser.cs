@@ -21,14 +21,16 @@ public sealed partial class FinanceQuestionParser
                 "spending_breakdown" => FinanceQuestionKind.SpendingBreakdown,
                 "top_spending_category" => FinanceQuestionKind.TopSpendingCategory,
                 "income_total" => FinanceQuestionKind.IncomeTotal,
+                "semantic_search" when !string.IsNullOrWhiteSpace(plan.Topic) => FinanceQuestionKind.SemanticSearch,
                 _ => FinanceQuestionKind.Unknown
             };
             if (!DateOnly.TryParseExact(plan.PeriodStart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out start)
                 || !DateOnly.TryParseExact(plan.PeriodEnd, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out end)
                 || !ValidPeriod(start, end, reference)
-                || !ValidFilter(plan.Category) || !ValidFilter(plan.Merchant) || !ValidFilter(plan.Account))
+                || !ValidFilter(plan.Category) || !ValidFilter(plan.Merchant) || !ValidFilter(plan.Account) || !ValidFilter(plan.Topic)
+                || (plan.Topic is not null && kind != FinanceQuestionKind.SemanticSearch))
                 return Unknown(reference);
-            return new(kind, start, end, Clean(plan.Category), Clean(plan.Merchant), Clean(plan.Account));
+            return new(kind, start, end, Clean(plan.Category), Clean(plan.Merchant), Clean(plan.Account), Clean(plan.Topic));
         }
 
         var normalized = text.Trim().ToLowerInvariant();
@@ -136,4 +138,4 @@ public sealed partial class FinanceQuestionParser
 }
 
 public sealed record FinanceQuestionParseResult(FinanceQuestionKind Kind, DateOnly PeriodStart, DateOnly PeriodEnd,
-    string? CategoryName = null, string? Merchant = null, string? Account = null);
+    string? CategoryName = null, string? Merchant = null, string? Account = null, string? Topic = null);

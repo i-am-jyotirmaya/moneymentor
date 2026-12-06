@@ -10,7 +10,8 @@ namespace MoneyMentor.Application.Finance;
 public sealed class FinanceQuestionService(
     IFinanceTransactionReader transactionReader,
     FinanceQuestionParser questionParser,
-    IFinancialAccountService? accounts = null) : IFinanceQuestionService
+    IFinancialAccountService? accounts = null,
+    ITransactionSemanticSearch? semanticSearch = null) : IFinanceQuestionService
 {
     public async Task<FinanceQuestionAnswerModel> AnswerAsync(
         AppUserContext userContext,
@@ -49,6 +50,23 @@ public sealed class FinanceQuestionService(
                 || Equal(row.ParentCategoryName, parsed.CategoryName));
 
         var selected = rows.ToArray();
+        if (parsed.Kind == FinanceQuestionKind.SemanticSearch)
+        {
+            var ownExpenses = selected.Where(row => row.UserProfileId == userContext.UserProfileId
+                && row.FinancialImpact.Spending > 0m).ToArray();
+            var ids = semanticSearch is null || parsed.Topic is null ? null
+                : await semanticSearch.SearchAsync(userContext, ownExpenses, parsed.Topic, cancellationToken);
+            if (ids is null)
+                return CreateAnswer(FinanceQuestionKind.Unknown, request, parsed, period.CurrencyCode,
+                    "Semantic search is currently unavailable. Try specifying a category or merchant.");
+            var byId = ownExpenses.ToDictionary(row => row.Id);
+            var matches = ids.Distinct().Where(byId.ContainsKey).Select(id => byId[id]).Take(10).ToArray();
+            var details = string.Join("; ", matches.Select(row =>
+                $"{row.TransactionDate:yyyy-MM-dd}: {row.Description ?? row.MerchantName ?? row.CategoryName ?? "Expense"} ({FormatAmount(row.Amount, period.CurrencyCode)})"));
+            return CreateAnswer(parsed.Kind, request, parsed, period.CurrencyCode,
+                matches.Length == 0 ? "No indexed personal expenses matched that topic. Indexing may still be in progress."
+                : $"Possible matches from your indexed personal expenses: {details}. This is not a complete list or a spending total.");
+        }
         var categoryName = parsed.CategoryName is null ? null : selected
             .SelectMany(row => new[] { row.CategoryName, row.ParentCategoryName })
             .FirstOrDefault(name => Equal(name, parsed.CategoryName)) ?? parsed.CategoryName;

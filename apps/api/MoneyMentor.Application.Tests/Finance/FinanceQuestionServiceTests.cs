@@ -111,6 +111,35 @@ public sealed class FinanceQuestionServiceTests
         => new(new FakeFinanceTransactionReader(transactions), new FinanceQuestionParser());
 
     [Fact]
+    public async Task SemanticSearch_ReturnsPossibleMatchesWithoutClaimingATotal()
+    {
+        var personal = CreateTransaction(TransactionType.Expense, 500m, "Wedding", UserProfileId, HouseholdId)
+            with { Description = "Wedding flowers" };
+        var other = CreateTransaction(TransactionType.Expense, 900m, "Wedding", OtherUserProfileId, HouseholdId);
+        var search = new FakeSemanticSearch(personal.Id, other.Id);
+        var service = new FinanceQuestionService(new FakeFinanceTransactionReader([personal, other]),
+            new FinanceQuestionParser(), semanticSearch: search);
+        var answer = await service.AnswerAsync(CreateContext(), CreateRequest("Find wedding expenses")
+            with { Query = new("semantic_search", "2026-06-01", "2026-06-30", Topic: "wedding") }, CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.SemanticSearch, answer.Kind);
+        Assert.Null(answer.Amount);
+        Assert.Contains("Wedding flowers", answer.Answer);
+        Assert.DoesNotContain("900", answer.Answer);
+        Assert.Equal(new[] { personal.Id }, search.Candidates);
+    }
+
+    private sealed class FakeSemanticSearch(params Guid[] ids) : ITransactionSemanticSearch
+    {
+        public Guid[] Candidates { get; private set; } = [];
+        public Task<IReadOnlyList<Guid>?> SearchAsync(AppUserContext user,
+            IReadOnlyCollection<TransactionModel> authorizedTransactions, string topic, CancellationToken ct)
+        {
+            Candidates = authorizedTransactions.Select(row => row.Id).ToArray();
+            return Task.FromResult<IReadOnlyList<Guid>?>(ids);
+        }
+    }
+
+    [Fact]
     public async Task StructuredQuery_UsesExactDateRangeAndNetSpending()
     {
         var purchase = CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId);
