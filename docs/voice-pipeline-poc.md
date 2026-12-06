@@ -2,9 +2,9 @@
 
 This branch changes voice input only. Typed input and direct expense endpoints retain their deterministic parsers and pending-draft support. No provider key is exposed to the client.
 
-1. Web/Capacitor records audio using MediaRecorder; Expo uses expo-audio. Tap to start, tap again to finish, or wait for the 30-second limit.
-2. Authenticated `POST /api/assistant/transcribe` (`multipart/form-data`, `audio` file, optional `language` query) sends the audio to Cartesia `POST /stt`. Maximum file size is 5 MiB; raw audio is not persisted by Spndrr.
-3. Submit the returned transcript to `POST /api/assistant/messages` with `inputMode: Voice`. The server calls `POST https://openrouter.ai/api/v1/chat/completions` using `model: @preset/<slug>`. The preset owns model selection and prompt configuration.
+1. On Expo, tap the microphone to open a live Cartesia session. The API issues a 60-second speech-to-text token via authenticated `POST /api/assistant/transcription-session`. Expo streams mono 16 kHz PCM directly to Cartesia Ink 2 and shows each transcript update. Tap Stop or wait for the 30-second limit to send the final text.
+2. Web/Capacitor continues to upload audio through authenticated `POST /api/assistant/transcribe` (`multipart/form-data`, `audio` file, optional `language` query). The API sends that audio to Cartesia batch transcription. Maximum file size is 5 MiB.
+3. Both clients submit the final transcript to `POST /api/assistant/messages` with `inputMode: Voice`. The server calls `POST https://openrouter.ai/api/v1/chat/completions` using `model: @preset/<slug>`. The preset owns model selection and prompt configuration.
 4. Validate actions and dispatch to existing services. Jev selects among active accounts available to the authenticated household member and a fixed payment-channel enum. Existing transaction persistence and Jev categorization remain authoritative. Finance answers use deterministic stored data.
 
 ## Server configuration
@@ -13,8 +13,9 @@ This branch changes voice input only. Typed input and direct expense endpoints r
 | --- | --- |
 | `CARTESIA_API_KEY` | Secret |
 | `CARTESIA_MODEL` | `ink-whisper` |
-| `CARTESIA_LANGUAGE` | `en` (batch transcription defaults to English; set `hi` for Hindi) |
-| `VoiceProviders__CartesiaVersion` | `2026-03-01` |
+| `CARTESIA_LANGUAGE` | `en` (batch transcription only; Ink 2 detects language automatically) |
+| `VoiceProviders__CartesiaVersion` | `2026-03-01` for batch and token creation |
+| `VoiceProviders__CartesiaStreamingVersion` | `2026-08-14` for native live transcription |
 | `OPENROUTER_API_KEY` | Secret |
 | `OPENROUTER_PRESET` | `spndrr-voice` (or `@preset/spndrr-voice`) |
 | `JEV_API_KEY` | Secret; required for account resolution |
@@ -48,7 +49,7 @@ Examples:
 
 ## POC limitations and verification
 
-- Batch audio upload, not live streaming/automatic language detection. Language is configurable server-side. A native development build must be rebuilt to include expo-audio.
+- Web/Capacitor uses batch uploads and server-configured language. Expo uses live transcription and requires a native development build with expo-audio and microphone permission.
 - Finance questions and goals use existing services; unsupported question types retain existing fallback. Goal creation does not automatically initiate a planning run. Missing fields require repeating the complete request. Refund matching and multi-action atomicity are not implemented for voice; a partial save returns the saved transactions and tells the user to retry only unsaved items. Do not automatically retry ambiguous financial writes.
 - Test with `dotnet test MoneyMentor.slnx`, `pnpm --filter web test:e2e`, `pnpm --filter native typecheck` and `pnpm --filter native test`. With real keys, record English and Hindi separately, verify the two-item example, the Kotak/Kotak UPI distinction, missing amount, question-only, goals, unavailable providers and denied microphone permission.
 - The POC expands external data processing; review updated privacy copy and provider retention before public deployment.

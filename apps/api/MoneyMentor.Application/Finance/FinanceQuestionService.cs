@@ -48,7 +48,7 @@ public sealed class FinanceQuestionService(
                 FinanceQuestionKind.TopSpendingCategory,
                 request,
                 dashboard,
-                "I do not see any tracked expenses for this month yet.",
+                $"I do not see any tracked expenses for {dashboard.MonthLabel}.",
                 null,
                 null);
         }

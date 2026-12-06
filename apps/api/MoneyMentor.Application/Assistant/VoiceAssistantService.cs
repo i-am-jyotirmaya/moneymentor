@@ -24,7 +24,7 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
         var parsed = await parser.ParseAsync(command.Text, command.TransactionDate ?? user.CurrentDate, household.CurrencyCode, ct);
         // Validate the whole response before performing any write. Mixed action batches are
         // deliberately not supported in the POC; they can otherwise partially execute.
-        if (parsed.Actions.Any(a => a.Action is not ("LOG_TRANSACTION" or "ASK_QUESTION" or "CREATE_GOAL" or "ASK_GOAL_ADVICE" or "CLARIFY" or "UNKNOWN")))
+        if (parsed.Actions.Any(a => a.Action is not ("LOG_TRANSACTION" or "ASK_QUESTION" or "QUERY_TRANSACTIONS" or "CREATE_GOAL" or "ASK_GOAL_ADVICE" or "CLARIFY" or "UNKNOWN")))
             return Reply(AssistantMessageStatus.Unsupported, FinanceInputIntent.Unknown, "That action is not supported yet.");
         if (parsed.Actions.Count > 1 && parsed.Actions.Any(a => a.Action != "LOG_TRANSACTION"))
             return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.Unknown, "Please ask one question or goal at a time.");
@@ -33,7 +33,9 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
         switch (first.Action)
         {
             case "ASK_QUESTION":
-                var answer = await questions.AnswerAsync(user, new(data.Question ?? command.Text, household.HouseholdId,
+            case "QUERY_TRANSACTIONS":
+                var question = first.Action == "QUERY_TRANSACTIONS" ? command.Text : data.Question ?? command.Text;
+                var answer = await questions.AnswerAsync(user, new(question, household.HouseholdId,
                     command.TransactionDate ?? user.CurrentDate, command.Locale), ct);
                 return Reply(AssistantMessageStatus.Responded, FinanceInputIntent.AskFinanceQuestion, answer.Answer) with { FinanceAnswer = answer };
             case "ASK_GOAL_ADVICE":

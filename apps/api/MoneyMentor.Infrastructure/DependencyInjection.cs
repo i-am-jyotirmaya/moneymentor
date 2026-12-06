@@ -60,6 +60,11 @@ public static class DependencyInjection
             client.BaseAddress = new Uri("https://api.cartesia.ai/");
             client.Timeout = TimeSpan.FromSeconds(30);
         });
+        services.AddHttpClient<IVoiceTranscriptionSessionIssuer, CartesiaTranscriptionSessionIssuer>(client =>
+        {
+            client.BaseAddress = new Uri("https://api.cartesia.ai/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
         services.AddHttpClient<IVoiceActionParser, OpenRouterVoiceActionParser>(client =>
         {
             client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");

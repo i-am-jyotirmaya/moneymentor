@@ -7,6 +7,13 @@ public interface IVoiceTranscriber
     Task<string> TranscribeAsync(Stream audio, string fileName, string contentType, string? language, CancellationToken ct);
 }
 
+public interface IVoiceTranscriptionSessionIssuer
+{
+    Task<VoiceTranscriptionSession> CreateAsync(CancellationToken ct);
+}
+
+public sealed record VoiceTranscriptionSession(string Token, string Version);
+
 public interface IVoiceActionParser
 {
     Task<VoiceActions> ParseAsync(string text, DateOnly today, string currency, CancellationToken ct);

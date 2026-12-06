@@ -30,6 +30,7 @@ x-api-environment: &api-environment
   CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
   CARTESIA_MODEL: ${CARTESIA_MODEL:-ink-whisper}
   CARTESIA_LANGUAGE: ${CARTESIA_LANGUAGE:-en}
+  VoiceProviders__CartesiaStreamingVersion: ${VoiceProviders__CartesiaStreamingVersion:-2026-08-14}
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
   OPENROUTER_PRESET: ${OPENROUTER_PRESET:-}
   Jev__Model: ${JEV_MODEL:-jev-latest}
