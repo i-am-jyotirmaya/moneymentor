@@ -108,14 +108,72 @@ public sealed class FinanceQuestionServiceTests
 
     private static FinanceQuestionService CreateService(
         IReadOnlyCollection<TransactionModel> transactions)
-    {
-        var dashboardService = new MonthlyDashboardService(
-            new FakeFinanceTransactionReader(transactions),
-            new MonthlyDashboardBuilder());
+        => new(new FakeFinanceTransactionReader(transactions), new FinanceQuestionParser());
 
-        return new FinanceQuestionService(
-            dashboardService,
-            new FinanceQuestionParser());
+    [Fact]
+    public async Task StructuredQuery_UsesExactDateRangeAndNetSpending()
+    {
+        var purchase = CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId);
+        var service = CreateService([
+            purchase with { MerchantName = "Swiggy", AccountName = "Kotak UPI" },
+            purchase with { Amount = 100m, Kind = TransactionKind.Refund, MerchantName = "Swiggy", AccountName = "Kotak UPI" },
+            purchase with { Amount = 200m, Kind = TransactionKind.CreditCardPayment, MerchantName = "Swiggy", AccountName = "Kotak UPI" },
+            purchase with { Amount = 5000m, MerchantName = "Swiggy", AccountName = "Kotak UPI", TransactionDate = new(2026, 6, 9) },
+            purchase with { Amount = 800m, MerchantName = "Swiggy", AccountName = "Kotak" },
+            purchase with { Amount = 700m, MerchantName = "Zomato", AccountName = "Kotak UPI" }
+        ]);
+        var answer = await service.AnswerAsync(CreateContext(), CreateRequest("Swiggy pe kitna kharcha?")
+            with { Query = new("spending_total", "2026-06-10", "2026-06-12", Merchant: "Swiggy", Account: "Kotak UPI") },
+            CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.SpendingTotal, answer.Kind);
+        Assert.Equal(400m, answer.Amount);
+        Assert.Equal(new DateOnly(2026, 6, 10), answer.PeriodStart);
+        Assert.Equal(new DateOnly(2026, 6, 12), answer.PeriodEnd);
+    }
+
+    [Fact]
+    public async Task AnswerAsync_BreakdownAndIncomeAreSeparated()
+    {
+        var service = CreateService([
+            CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId),
+            CreateTransaction(TransactionType.Expense, 100m, "Groceries", UserProfileId, HouseholdId),
+            CreateTransaction(TransactionType.Income, 700m, "Salary", UserProfileId, HouseholdId),
+            CreateTransaction(TransactionType.Income, 50m, "Cashback", UserProfileId, HouseholdId) with { Kind = TransactionKind.Cashback }
+        ]);
+        var spending = await service.AnswerAsync(CreateContext(), CreateRequest("Where did my money go this month?"), CancellationToken.None);
+        var income = await service.AnswerAsync(CreateContext(), CreateRequest("How much did I earn this month?"), CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.SpendingBreakdown, spending.Kind);
+        Assert.Equal(600m, spending.Amount);
+        Assert.Equal(2, spending.Categories.Count);
+        Assert.Equal(FinanceQuestionKind.IncomeTotal, income.Kind);
+        Assert.Equal(700m, income.Amount);
+        Assert.Empty(income.Categories);
+    }
+
+    [Fact]
+    public async Task InvalidStructuredPlan_DoesNotFallBackToBroadTotal()
+    {
+        var service = CreateService([CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId)]);
+        var answer = await service.AnswerAsync(CreateContext(), CreateRequest("How much did I spend?")
+            with { Query = new("spending_total", "2026-06-12", "2026-06-01") }, CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.Unknown, answer.Kind);
+        Assert.Null(answer.Amount);
+        Assert.Empty(answer.Categories);
+    }
+
+    [Theory]
+    [InlineData("How much did I spend last 7 days?", "2026-06-14", "2026-06-20")]
+    [InlineData("How much did I spend last week?", "2026-06-08", "2026-06-14")]
+    [InlineData("How much did I spend from 2026-06-02 to 2026-06-11?", "2026-06-02", "2026-06-11")]
+    [InlineData("How much did I spend yesterday?", "2026-06-19", "2026-06-19")]
+    [InlineData("How much did I spend in May?", "2026-05-01", "2026-05-31")]
+    [InlineData("How much did I spend last year?", "2025-01-01", "2025-12-31")]
+    public void PeriodsResolveAgainstReferenceDate(string text, string start, string end)
+    {
+        var parsed = new FinanceQuestionParser().Parse(text, new DateOnly(2026, 6, 20));
+        Assert.Equal(DateOnly.Parse(start), parsed.PeriodStart);
+        Assert.Equal(DateOnly.Parse(end), parsed.PeriodEnd);
+        Assert.Equal(FinanceQuestionKind.SpendingTotal, parsed.Kind);
     }
 
     private static FinanceQuestionRequest CreateRequest(
@@ -170,24 +228,28 @@ public sealed class FinanceQuestionServiceTests
     private sealed class FakeFinanceTransactionReader(
         IReadOnlyCollection<TransactionModel> transactions) : IFinanceTransactionReader
     {
-        public Task<IReadOnlyCollection<TransactionModel>> ListMonthlyTransactionsAsync(
+        public async Task<IReadOnlyCollection<TransactionModel>> ListMonthlyTransactionsAsync(
             AppUserContext userContext,
             Guid? householdId,
             DateOnly month,
             CancellationToken cancellationToken)
         {
             var periodStart = new DateOnly(month.Year, month.Month, 1);
-            var periodEnd = periodStart.AddMonths(1);
+            return (await ListPeriodTransactionsAsync(userContext, householdId, periodStart, periodStart.AddMonths(1).AddDays(-1), cancellationToken)).Transactions;
+        }
 
+        public Task<FinanceTransactionPeriod> ListPeriodTransactionsAsync(AppUserContext userContext, Guid? householdId,
+            DateOnly periodStart, DateOnly periodEnd, CancellationToken cancellationToken)
+        {
             var visibleTransactions = transactions
                 .Where(transaction => transaction.TransactionDate >= periodStart
-                    && transaction.TransactionDate < periodEnd
+                    && transaction.TransactionDate <= periodEnd && transaction.DeletedAt is null
                     && (householdId is null || transaction.HouseholdId == householdId)
                     && (transaction.UserProfileId == userContext.UserProfileId
                         || transaction.Visibility == TransactionVisibility.Household))
                 .ToArray();
 
-            return Task.FromResult<IReadOnlyCollection<TransactionModel>>(visibleTransactions);
+            return Task.FromResult(new FinanceTransactionPeriod(userContext.CurrencyCode, visibleTransactions));
         }
     }
 }

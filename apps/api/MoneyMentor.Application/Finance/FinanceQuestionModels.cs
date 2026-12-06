@@ -7,14 +7,27 @@ public enum FinanceQuestionKind
 {
     TopSpendingCategory,
     CategorySpendTotal,
-    Unknown
+    Unknown,
+    SpendingTotal,
+    SpendingBreakdown,
+    IncomeTotal
 }
+
+// Bounded provider output: never accepts SQL, identity, scope or monetary results.
+public sealed record FinanceQueryPlan(
+    string? Operation = null,
+    string? PeriodStart = null,
+    string? PeriodEnd = null,
+    string? Category = null,
+    string? Merchant = null,
+    string? Account = null);
 
 public sealed record FinanceQuestionRequest(
     string Text,
     Guid? HouseholdId,
     DateOnly? ReferenceDate,
-    string? Locale);
+    string? Locale,
+    FinanceQueryPlan? Query = null);
 
 public sealed record FinanceQuestionAnswerModel(
     FinanceQuestionKind Kind,

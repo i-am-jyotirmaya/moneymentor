@@ -34,10 +34,11 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
         {
             case "ASK_QUESTION":
             case "QUERY_TRANSACTIONS":
-                var question = first.Action == "QUERY_TRANSACTIONS" ? command.Text : data.Question ?? command.Text;
+                var question = data.Question ?? command.Text;
                 var answer = await questions.AnswerAsync(user, new(question, household.HouseholdId,
-                    command.TransactionDate ?? user.CurrentDate, command.Locale), ct);
-                return Reply(AssistantMessageStatus.Responded, FinanceInputIntent.AskFinanceQuestion, answer.Answer) with { FinanceAnswer = answer };
+                    command.TransactionDate ?? user.CurrentDate, command.Locale, data.Query), ct);
+                return Reply(answer.Kind == FinanceQuestionKind.Unknown ? AssistantMessageStatus.NeedsClarification : AssistantMessageStatus.Responded,
+                    FinanceInputIntent.AskFinanceQuestion, answer.Answer) with { FinanceAnswer = answer };
             case "ASK_GOAL_ADVICE":
                 var active = (await goals.ListAsync(user, household.HouseholdId, ct)).Where(g => g.Status == FinancialGoalStatus.Active).Take(3).ToArray();
                 return Reply(AssistantMessageStatus.Responded, FinanceInputIntent.AskGoalAdvice,

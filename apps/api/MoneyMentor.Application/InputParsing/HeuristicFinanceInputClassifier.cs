@@ -60,7 +60,13 @@ public sealed class HeuristicFinanceInputClassifier : IFinanceInputClassifier
         return normalizedText.Contains("where did i spend", StringComparison.Ordinal)
             || normalizedText.Contains("spent most", StringComparison.Ordinal)
             || normalizedText.Contains("spend most", StringComparison.Ordinal)
-            || normalizedText.Contains("how much did i spend", StringComparison.Ordinal);
+            || normalizedText.Contains("how much did i spend", StringComparison.Ordinal)
+            || normalizedText.Contains("where did my money go", StringComparison.Ordinal)
+            || normalizedText.Contains("spending breakdown", StringComparison.Ordinal)
+            || normalizedText.Contains("expense breakdown", StringComparison.Ordinal)
+            || normalizedText.Contains("total income", StringComparison.Ordinal)
+            || normalizedText.Contains("total spending", StringComparison.Ordinal)
+            || normalizedText.Contains("total expenses", StringComparison.Ordinal);
     }
 
     private static bool IsLikelyClarification(

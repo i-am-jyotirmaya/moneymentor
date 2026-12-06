@@ -67,9 +67,18 @@ public interface IMonthlyDashboardService
 
 public interface IFinanceTransactionReader
 {
+    Task<FinanceTransactionPeriod> ListPeriodTransactionsAsync(
+        AppUserContext userContext,
+        Guid? householdId,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyCollection<TransactionModel>> ListMonthlyTransactionsAsync(
         AppUserContext userContext,
         Guid? householdId,
         DateOnly month,
         CancellationToken cancellationToken);
 }
+
+public sealed record FinanceTransactionPeriod(string CurrencyCode, IReadOnlyCollection<TransactionModel> Transactions);

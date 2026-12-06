@@ -18,7 +18,7 @@ public sealed class FinancialEventInputProcessor(IFinancialEventService events, 
             drafts.Clear(command.AuthProvider, command.AuthSubject, command.HouseholdId);
             return Reply("Cancelled the unfinished financial event.");
         }
-        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^\s*(how|what|where|when|why|show|list)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return null;
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^\s*(how|what|where|when|why|show|list|total|spending breakdown|expense breakdown)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return null;
         if (pending is not null && System.Text.RegularExpressions.Regex.IsMatch(text, @"^\s*(spent|bought|purchased|groceries|dinner|lunch)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             && FinancialEventInterpreter.DetectKind(text) is null)
         {

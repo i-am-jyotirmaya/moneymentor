@@ -83,7 +83,7 @@ public sealed class AssistantMessageService(
                 cancellationToken);
 
             return new AssistantMessageResult(
-                AssistantMessageStatus.Responded,
+                answer.Kind == FinanceQuestionKind.Unknown ? AssistantMessageStatus.NeedsClarification : AssistantMessageStatus.Responded,
                 FinanceInputIntent.AskFinanceQuestion,
                 answer.Answer,
                 null,
