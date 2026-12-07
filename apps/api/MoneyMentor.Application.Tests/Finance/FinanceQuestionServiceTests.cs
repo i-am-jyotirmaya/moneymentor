@@ -110,6 +110,101 @@ public sealed class FinanceQuestionServiceTests
         IReadOnlyCollection<TransactionModel> transactions)
         => new(new FakeFinanceTransactionReader(transactions), new FinanceQuestionParser());
 
+    [Theory]
+    [InlineData("What about last month?")]
+    [InlineData("And May?")]
+    [InlineData("Aur pichle mahine?")]
+    [InlineData("और पिछले महीने?")]
+    public async Task FollowUp_RetainsCategoryAndAccountAndUsesNewPeriod(string followUpText)
+    {
+        var current = CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId)
+            with { AccountName = "Kotak UPI" };
+        var previous = current with { Id = Guid.NewGuid(), Amount = 200m, TransactionDate = new(2026, 5, 10) };
+        var other = previous with { Id = Guid.NewGuid(), Amount = 900m, AccountName = "Kotak" };
+        var store = new InMemoryFinanceQueryContextStore(TimeProvider.System);
+        var service = new FinanceQuestionService(new FakeFinanceTransactionReader([current, previous, other]),
+            new FinanceQuestionParser(), contexts: store);
+        var first = await service.AnswerAsync(CreateContext(), CreateRequest("How much did I spend on dining this month using Kotak UPI?"), CancellationToken.None);
+        Assert.Equal(500m, first.Amount);
+        Assert.NotNull(first.ContextId);
+        var followUp = await service.AnswerAsync(CreateContext(), CreateRequest(followUpText)
+            with { ContextId = first.ContextId }, CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.CategorySpendTotal, followUp.Kind);
+        Assert.Equal(200m, followUp.Amount);
+        Assert.Equal(new DateOnly(2026, 5, 1), followUp.PeriodStart);
+        Assert.NotEqual(first.ContextId, followUp.ContextId);
+    }
+
+    [Fact]
+    public async Task FollowUp_WithForeignOrExpiredContext_RequestsClarification()
+    {
+        var clock = new TestClock();
+        var store = new InMemoryFinanceQueryContextStore(clock);
+        var service = new FinanceQuestionService(new FakeFinanceTransactionReader([]), new FinanceQuestionParser(), contexts: store);
+        var first = await service.AnswerAsync(CreateContext(), CreateRequest("How much did I spend this month?"), CancellationToken.None);
+        var request = CreateRequest("And last month?") with { ContextId = first.ContextId };
+        var foreignUser = await service.AnswerAsync(CreateContext() with { UserProfileId = OtherUserProfileId }, request, CancellationToken.None);
+        var foreignHousehold = await service.AnswerAsync(CreateContext(), request with { HouseholdId = OtherHouseholdId }, CancellationToken.None);
+        clock.Now = clock.Now.AddMinutes(16);
+        var expired = await service.AnswerAsync(CreateContext(), request, CancellationToken.None);
+        Assert.All(new[] { foreignUser, foreignHousehold, expired }, answer =>
+        {
+            Assert.Equal(FinanceQuestionKind.Unknown, answer.Kind);
+            Assert.Null(answer.Amount);
+            Assert.Null(answer.ContextId);
+        });
+    }
+
+    [Fact]
+    public async Task Comparison_UsesSameFiltersAndNetAmountsAcrossPeriods()
+    {
+        var current = CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId);
+        var previous = current with { Id = Guid.NewGuid(), Amount = 250m, TransactionDate = new DateOnly(2026, 5, 10) };
+        var refund = current with { Id = Guid.NewGuid(), Amount = 100m, Kind = TransactionKind.Refund };
+        var other = previous with { Id = Guid.NewGuid(), Amount = 1000m, CategoryName = "Travel" };
+        var service = CreateService([current, previous, refund, other]);
+        var answer = await service.AnswerAsync(CreateContext(), CreateRequest("Compare spending on dining this month vs last month"), CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.SpendingComparison, answer.Kind);
+        Assert.Equal(400m, answer.Amount);
+        Assert.NotNull(answer.Comparison);
+        Assert.Equal(250m, answer.Comparison.Amount);
+        Assert.Equal(150m, answer.Comparison.Difference);
+        Assert.Equal(60m, answer.Comparison.PercentageChange);
+    }
+
+    [Fact]
+    public async Task Comparison_ZeroBaselineHasNoPercentageAndOverlapIsRejected()
+    {
+        var service = CreateService([CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId)]);
+        var answer = await service.AnswerAsync(CreateContext(), CreateRequest("Compare spending this month vs last month"), CancellationToken.None);
+        Assert.NotNull(answer.Comparison);
+        Assert.Equal(0m, answer.Comparison.Amount);
+        Assert.Null(answer.Comparison.PercentageChange);
+        var invalid = await service.AnswerAsync(CreateContext(), CreateRequest("Compare June")
+            with { Query = new("spending_comparison", "2026-06-01", "2026-06-30",
+                ComparisonPeriodStart: "2026-06-10", ComparisonPeriodEnd: "2026-06-20") }, CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.Unknown, invalid.Kind);
+    }
+
+    [Fact]
+    public async Task LargestExpense_ExcludesTransfersAndRefundsAndReturnsReference()
+    {
+        var expense = CreateTransaction(TransactionType.Expense, 500m, "Dining", UserProfileId, HouseholdId);
+        var service = CreateService([expense,
+            expense with { Id = Guid.NewGuid(), Kind = TransactionKind.Refund, Amount = 900m },
+            expense with { Id = Guid.NewGuid(), Kind = TransactionKind.CreditCardPayment, Amount = 1500m }]);
+        var answer = await service.AnswerAsync(CreateContext(), CreateRequest("What was my largest expense this month?"), CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.LargestExpense, answer.Kind);
+        Assert.Equal(500m, answer.Amount);
+        Assert.Equal(expense.Id, Assert.Single(answer.Matches).Id);
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 6, 20, 10, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     [Fact]
     public async Task SemanticSearch_ReturnsPossibleMatchesWithoutClaimingATotal()
     {
@@ -273,7 +368,7 @@ public sealed class FinanceQuestionServiceTests
             var visibleTransactions = transactions
                 .Where(transaction => transaction.TransactionDate >= periodStart
                     && transaction.TransactionDate <= periodEnd && transaction.DeletedAt is null
-                    && (householdId is null || transaction.HouseholdId == householdId)
+                    && transaction.HouseholdId == (householdId ?? userContext.PersonalHouseholdId)
                     && (transaction.UserProfileId == userContext.UserProfileId
                         || transaction.Visibility == TransactionVisibility.Household))
                 .ToArray();

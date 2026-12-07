@@ -9,6 +9,8 @@ import { CARTESIA_SAMPLE_RATE, openCartesiaTranscription } from '../../src/works
 import { createSpeechActivity } from '../../src/workspace/speech-activity';
 import { VoiceControl, WAVEFORM_BARS } from '../../src/workspace/voice-control';
 import type { CategoryCatalog, Transaction } from '../../src/api/models';
+import type { FinanceQuestionAnswer } from '../../src/api/workspace-models';
+import { formatMoney } from '../../src/lib/format';
 import { TransactionEditor } from '../../src/workspace/transaction-editor';
 import { buildTransactionPatch, toTransactionEditForm, validateTransactionEdit, type TransactionEditForm } from '../../src/workspace/transactions-data';
 import { useSession } from '../../src/auth/session';
@@ -19,7 +21,7 @@ import { Chip, Icon, PressableScale, TxRow, useThemedStyles, type IconName } fro
 import { useTheme, type ThemeValue } from '../../src/ui/ThemeProvider';
 import { useDockSpace } from '../../src/workspace/dock';
 import { useWorkspace } from '../../src/workspace/context';
-import { askExamples, assistantError, buildAssistantRequest, hasConversation, initialAssistantMessages, logExamples, looksLikeFinanceQuestion, responseMessage, userMessage } from '../../src/workspace/assistant-data';
+import { askExamples, assistantError, buildAssistantRequest, financeContextFor, hasConversation, initialAssistantMessages, logExamples, looksLikeFinanceQuestion, responseMessage, userMessage } from '../../src/workspace/assistant-data';
 
 export default function Assistant() {
   const { session } = useSession();
@@ -124,7 +126,8 @@ function AssistantChat() {
       setError('This household is read-only for Viewers. You can still ask finance questions.'); return;
     }
     lock.current = true; setBusy(true); setError(null);
-    const request = { ...buildAssistantRequest(source, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR', workspace.householdId), inputMode: mode };
+    const request = { ...buildAssistantRequest(source, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR',
+      workspace.householdId, undefined, financeContextFor(messages, workspace.householdId)), inputMode: mode };
     setMessages(current => [...current, userMessage(source)]);
     if (mode === 'Text') setText('');
     try {
@@ -132,7 +135,7 @@ function AssistantChat() {
       if (result.transaction) workspace.retry();
       if (alive.current) setMessages(current => [...current, ...(result.transactions && result.transactions.length > 1
         ? result.transactions.map((transaction, index) => responseMessage({ ...result, status: 'Responded', transaction, assistantMessage: index === result.transactions!.length - 1 ? result.assistantMessage : null }))
-        : [responseMessage(result)])]);
+        : [responseMessage(result, workspace.householdId)])]);
     } catch (caught) {
       if (alive.current && focused.current) toast.show({ message: assistantError(caught), tone: 'negative' });
     }
@@ -276,7 +279,7 @@ function AssistantChat() {
                       <SmallButton icon={{ android: 'undo', ios: 'arrow.uturn.backward' }} label="Undo" disabled={busy || offline} onPress={() => void undoLogged(index)} />
                     </View></>}
                 {message.text ? <Text style={s.assistantText}>{message.text}</Text> : null}
-              </View> : <><Text style={s.assistantText}>{message.text}</Text>{message.addedToTransactions ? <Text style={s.confirmText} accessibilityLiveRegion="polite">Added to Transactions</Text> : null}</>}
+              </View> : <><Text style={s.assistantText}>{message.text}</Text>{message.financeAnswer ? <FinanceAnswerDetails answer={message.financeAnswer} /> : null}{message.addedToTransactions ? <Text style={s.confirmText} accessibilityLiveRegion="polite">Added to Transactions</Text> : null}</>}
             </Squircle>
           </Animated.View>)}
         {busy ? <Squircle style={[s.message, s.bubble, s.assistant, s.pending]} accessible accessibilityRole="progressbar" accessibilityLabel="Sending message" accessibilityState={{ busy: true }} accessibilityLiveRegion="polite"><TypingDots /></Squircle> : null}
@@ -307,6 +310,36 @@ function AssistantChat() {
     </KeyboardAvoidingView>
     {editor ? <TransactionEditor transaction={editor.transaction} catalog={editor.catalog} form={editor.form} setForm={form => setEditor({ ...editor, form })} saving={busy} error={editorError}
       close={() => setEditor(null)} save={() => void saveEditor()} onDelete={() => { const index = editor.index; setEditor(null); void undoLogged(index); }} /> : null}
+  </View>;
+}
+function FinanceAnswerDetails({ answer }: { answer: FinanceQuestionAnswer }) {
+  const { color, type, radius } = useTheme();
+  const money = (amount: number) => formatMoney(amount, answer.currencyCode);
+  const comparison = answer.comparison;
+  const bars = comparison && answer.amount !== null
+    ? [{ name: 'Selected period', amount: answer.amount }, { name: 'Comparison period', amount: comparison.amount }]
+    : answer.kind === 'SpendingBreakdown' ? answer.categories.slice(0, 5) : [];
+  const max = Math.max(1, ...bars.map(item => Math.abs(item.amount)));
+  const matches = answer.matches ?? [];
+  if (!bars.length && !matches.length) return null;
+  return <View testID="finance-answer-details" style={{ marginTop: 12, gap: 12 }}>
+    {bars.map((item, index) => <View key={`${item.name}-${index}`} style={{ gap: 4 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={[type.caption, { color: color.text2, flex: 1 }]}>{item.name}</Text>
+        <Text style={[type.label, { color: color.text }]}>{money(item.amount)}</Text>
+      </View>
+      <View style={{ height: 6, backgroundColor: color.outline, borderRadius: radius.m, overflow: 'hidden' }}>
+        <View style={{ height: 6, backgroundColor: item.amount < 0 ? color.income : color.primary,
+          width: `${Math.abs(item.amount) / max * 100}%` }} />
+      </View>
+    </View>)}
+    {comparison?.percentageChange != null ? <Text style={[type.caption, { color: color.text2 }]}>
+      Change: {comparison.percentageChange > 0 ? '+' : ''}{comparison.percentageChange}%
+    </Text> : null}
+    {matches.map(match => <View key={match.id} style={{ gap: 2 }}>
+      <Text style={[type.label, { color: color.text }]}>{match.description} · {money(match.amount)}</Text>
+      <Text style={[type.caption, { color: color.text2 }]}>{match.transactionDate}{match.categoryName ? ` · ${match.categoryName}` : ''}</Text>
+    </View>)}
   </View>;
 }
 function Example({ text, icon, onPress }: { text: string; icon: IconName; onPress: () => void }) {

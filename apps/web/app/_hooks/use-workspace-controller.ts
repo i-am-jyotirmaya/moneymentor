@@ -2,6 +2,7 @@
 import type {
   CategoryCatalogResponse,
   Commitment,
+  FinanceQuestionAnswer,
   Goal,
   MonthlyDashboardResponse,
   TransactionListItem,
@@ -414,13 +415,15 @@ export function useWorkspaceController() {
     }
   }
 
-  function appendMessage(role: Message["role"], messageText: string) {
+  function appendMessage(role: Message["role"], messageText: string,
+    financeAnswer?: FinanceQuestionAnswer, contextHouseholdId?: string | null) {
     setMessages((current) => [
       ...current,
       {
         id: `${role}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         role,
         text: messageText,
+        ...(financeAnswer ? { financeAnswer, contextHouseholdId } : {}),
       },
     ]);
   }
@@ -503,6 +506,9 @@ export function useWorkspaceController() {
     setIsSubmitting(true);
     setText("");
     setInputMode(mode);
+    const previous = messages.at(-1);
+    const financeContextId = previous?.role === "assistant" && previous.contextHouseholdId === selectedHouseholdId
+      ? previous.financeAnswer?.contextId ?? undefined : undefined;
     appendMessage("user", normalizedText);
 
     try {
@@ -512,11 +518,14 @@ export function useWorkspaceController() {
         householdId: selectedHouseholdId ?? undefined,
         currencyCode,
         locale: "en-IN",
+        financeContextId,
       });
 
       appendMessage(
         "assistant",
         result.assistantMessage ?? getFallbackAssistantMessage(result),
+        result.status === "Responded" ? result.financeAnswer ?? undefined : undefined,
+        selectedHouseholdId,
       );
 
       if (result.transaction) {

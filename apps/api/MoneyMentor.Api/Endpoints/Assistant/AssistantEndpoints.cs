@@ -127,7 +127,8 @@ public static class AssistantEndpoints
                     request.CurrencyCode,
                     request.Locale,
                     identity.Email,
-                    identity.DisplayName),
+                    identity.DisplayName,
+                    request.FinanceContextId),
                 cancellationToken);
         }
         catch (HouseholdNotFoundException)

@@ -30,6 +30,9 @@ public sealed class AssistantMessageService(
     {
         if (command.InputMode == InputMode.Voice && voiceAssistantService is not null)
             return await voiceAssistantService.ProcessAsync(command, cancellationToken);
+        // Explicit read-only follow-ups and comparisons must never reach transaction capture.
+        if (FinanceQuestionParser.IsExplicitAdvancedQuestion(command.Text))
+            return await AnswerFinanceAsync(command, command.Text.Trim(), cancellationToken);
         if (financialEventInputProcessor is not null)
         {
             var financialResult = await financialEventInputProcessor.TryProcessAsync(command, cancellationToken);
@@ -65,32 +68,7 @@ public sealed class AssistantMessageService(
         logger?.LogInformation("Assistant message classified. Intent={AssistantIntent} InputMode={InputMode}", intent, command.InputMode);
 
         if (intent == FinanceInputIntent.AskFinanceQuestion)
-        {
-            var userContext = await appUserProfileService.ResolveAsync(
-                new AppUserIdentity(
-                    command.AuthProvider,
-                    command.AuthSubject,
-                    command.Email,
-                    command.DisplayName),
-                cancellationToken);
-            var answer = await financeQuestionService.AnswerAsync(
-                userContext,
-                new FinanceQuestionRequest(
-                    text,
-                    command.HouseholdId,
-                    command.TransactionDate ?? userContext.CurrentDate,
-                    command.Locale),
-                cancellationToken);
-
-            return new AssistantMessageResult(
-                answer.Kind == FinanceQuestionKind.Unknown ? AssistantMessageStatus.NeedsClarification : AssistantMessageStatus.Responded,
-                FinanceInputIntent.AskFinanceQuestion,
-                answer.Answer,
-                null,
-                null,
-                answer,
-                []);
-        }
+            return await AnswerFinanceAsync(command, text, cancellationToken);
 
         if (intent == FinanceInputIntent.AskGoalAdvice)
         {
@@ -263,6 +241,17 @@ public sealed class AssistantMessageService(
             expenseResult.ParsedDebug,
             null,
             expenseResult.Errors);
+    }
+
+    private async Task<AssistantMessageResult> AnswerFinanceAsync(AssistantMessageCommand command, string text,
+        CancellationToken cancellationToken)
+    {
+        var user = await appUserProfileService.ResolveAsync(new AppUserIdentity(command.AuthProvider, command.AuthSubject,
+            command.Email, command.DisplayName), cancellationToken);
+        var answer = await financeQuestionService.AnswerAsync(user, new(text, command.HouseholdId,
+            command.TransactionDate ?? user.CurrentDate, command.Locale, ContextId: command.FinanceContextId), cancellationToken);
+        return new(answer.Kind == FinanceQuestionKind.Unknown ? AssistantMessageStatus.NeedsClarification : AssistantMessageStatus.Responded,
+            FinanceInputIntent.AskFinanceQuestion, answer.Answer, null, null, answer, []);
     }
 
     private static AssistantMessageStatus ToAssistantStatus(

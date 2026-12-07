@@ -22,6 +22,8 @@ public sealed partial class FinanceQuestionParser
                 "top_spending_category" => FinanceQuestionKind.TopSpendingCategory,
                 "income_total" => FinanceQuestionKind.IncomeTotal,
                 "semantic_search" when !string.IsNullOrWhiteSpace(plan.Topic) => FinanceQuestionKind.SemanticSearch,
+                "spending_comparison" => FinanceQuestionKind.SpendingComparison,
+                "largest_expense" => FinanceQuestionKind.LargestExpense,
                 _ => FinanceQuestionKind.Unknown
             };
             if (!DateOnly.TryParseExact(plan.PeriodStart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out start)
@@ -30,10 +32,40 @@ public sealed partial class FinanceQuestionParser
                 || !ValidFilter(plan.Category) || !ValidFilter(plan.Merchant) || !ValidFilter(plan.Account) || !ValidFilter(plan.Topic)
                 || (plan.Topic is not null && kind != FinanceQuestionKind.SemanticSearch))
                 return Unknown(reference);
-            return new(kind, start, end, Clean(plan.Category), Clean(plan.Merchant), Clean(plan.Account), Clean(plan.Topic));
+            DateOnly? comparisonStart = null, comparisonEnd = null;
+            if (kind == FinanceQuestionKind.SpendingComparison)
+            {
+                if (!DateOnly.TryParseExact(plan.ComparisonPeriodStart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)
+                    || !DateOnly.TryParseExact(plan.ComparisonPeriodEnd, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to)
+                    || !ValidPeriod(from, to, reference) || !NonOverlapping(start, end, from, to))
+                    return Unknown(reference);
+                comparisonStart = from;
+                comparisonEnd = to;
+            }
+            else if (plan.ComparisonPeriodStart is not null || plan.ComparisonPeriodEnd is not null)
+                return Unknown(reference);
+            return new(kind, start, end, Clean(plan.Category), Clean(plan.Merchant), Clean(plan.Account), Clean(plan.Topic),
+                comparisonStart, comparisonEnd);
         }
 
         var normalized = text.Trim().ToLowerInvariant();
+        var comparison = ComparisonRegex().Match(normalized);
+        if (!comparison.Success) comparison = ComparePairRegex().Match(normalized);
+        if (comparison.Success)
+        {
+            var left = comparison.Groups[1].Value.Trim();
+            var right = NormalizePeriodPhrase(comparison.Groups[2].Value.Trim(' ', '?', '.'));
+            if (!PeriodRegex().IsMatch(left) || !IsOnlyPeriod(right)) return Unknown(reference);
+            left = ComparePrefixRegex().Replace(left, "how much did i spend");
+            var primary = Parse(left, reference);
+            var baseline = Parse("how much did i spend " + right, reference);
+            if (primary.Kind is not (FinanceQuestionKind.SpendingTotal or FinanceQuestionKind.CategorySpendTotal)
+                || baseline.Kind != FinanceQuestionKind.SpendingTotal
+                || !NonOverlapping(primary.PeriodStart, primary.PeriodEnd, baseline.PeriodStart, baseline.PeriodEnd))
+                return Unknown(reference);
+            return primary with { Kind = FinanceQuestionKind.SpendingComparison,
+                ComparisonPeriodStart = baseline.PeriodStart, ComparisonPeriodEnd = baseline.PeriodEnd };
+        }
         var dates = DateRangeRegex().Match(normalized);
         var days = LastDaysRegex().Match(normalized);
         var namedMonth = NamedMonthRegex().Match(normalized);
@@ -94,7 +126,8 @@ public sealed partial class FinanceQuestionParser
         if (merchantMatch.Success) question = question[..merchantMatch.Index].Trim();
         var categoryMatch = CategoryRegex().Match(question);
         var category = categoryMatch.Success ? Clean(categoryMatch.Groups[1].Value) : null;
-        var kindFallback = TopRegex().IsMatch(question) ? FinanceQuestionKind.TopSpendingCategory
+        var kindFallback = LargestRegex().IsMatch(question) ? FinanceQuestionKind.LargestExpense
+            : TopRegex().IsMatch(question) ? FinanceQuestionKind.TopSpendingCategory
             : BreakdownRegex().IsMatch(question) ? FinanceQuestionKind.SpendingBreakdown
             : IncomeRegex().IsMatch(question) ? FinanceQuestionKind.IncomeTotal
             : category is not null ? FinanceQuestionKind.CategorySpendTotal
@@ -103,10 +136,91 @@ public sealed partial class FinanceQuestionParser
         return new(kindFallback, start, end, category, merchant, account);
     }
 
+    public static bool IsFollowUp(string text)
+    {
+        var trimmed = NormalizeFollowUpText(text);
+        if (FollowUpCompareRegex().IsMatch(trimmed)) return true;
+        var match = FollowUpRegex().Match(trimmed);
+        if (!match.Success) return false;
+        var remainder = NormalizePeriodPhrase(match.Groups[1].Value.Trim().ToLowerInvariant());
+        return !trimmed.StartsWith("and ", StringComparison.OrdinalIgnoreCase)
+            || IsOnlyPeriod(remainder) || FollowUpFilterRegex().IsMatch(remainder);
+    }
+
+    public static bool IsExplicitAdvancedQuestion(string text) =>
+        IsFollowUp(text) || (QuestionPrefixRegex().IsMatch(text.Trim())
+            && (ComparisonRegex().IsMatch(text.Trim().ToLowerInvariant()) || ComparePairRegex().IsMatch(text.Trim().ToLowerInvariant())
+                || LargestRegex().IsMatch(text.Trim().ToLowerInvariant())));
+
+    public FinanceQuestionParseResult ResolveFollowUp(string text, DateOnly reference, FinanceQuestionParseResult previous)
+    {
+        if (reference.Year is < 2 or >= 9999 || !IsFollowUp(text) || !ValidPeriod(previous.PeriodStart, previous.PeriodEnd, reference))
+            return Unknown(reference);
+        var normalized = NormalizeFollowUpText(text);
+        var compare = FollowUpCompareRegex().Match(normalized);
+        var follow = FollowUpRegex().Match(normalized);
+        var remainder = NormalizePeriodPhrase((compare.Success ? compare.Groups[1].Value : follow.Groups[1].Value).Trim().ToLowerInvariant());
+        // A follow-up modifies exactly one explicit dimension. No unsupported phrase can silently erase filters.
+        if (IsOnlyPeriod(remainder))
+        {
+            var period = Parse("how much did i spend " + remainder, reference);
+            if (period.Kind != FinanceQuestionKind.SpendingTotal) return Unknown(reference);
+            if (compare.Success)
+            {
+                if (previous.Kind is not (FinanceQuestionKind.SpendingTotal or FinanceQuestionKind.CategorySpendTotal
+                    or FinanceQuestionKind.SpendingComparison) || !NonOverlapping(previous.PeriodStart, previous.PeriodEnd,
+                        period.PeriodStart, period.PeriodEnd)) return Unknown(reference);
+                return previous with { Kind = FinanceQuestionKind.SpendingComparison,
+                    ComparisonPeriodStart = period.PeriodStart, ComparisonPeriodEnd = period.PeriodEnd };
+            }
+            return previous with { PeriodStart = period.PeriodStart, PeriodEnd = period.PeriodEnd,
+                Kind = previous.Kind == FinanceQuestionKind.SpendingComparison
+                    ? previous.CategoryName is null ? FinanceQuestionKind.SpendingTotal : FinanceQuestionKind.CategorySpendTotal
+                    : previous.Kind, ComparisonPeriodStart = null, ComparisonPeriodEnd = null };
+        }
+        if (compare.Success || !follow.Success || previous.Kind == FinanceQuestionKind.SpendingComparison)
+            return Unknown(reference);
+        // Explicit filter prefixes disambiguate a category from an account or merchant.
+        var filter = FollowUpFilterRegex().Match(remainder);
+        if (!filter.Success || !ValidFilter(filter.Groups[2].Value) || PeriodRegex().IsMatch(filter.Groups[2].Value))
+            return Unknown(reference);
+        var value = Clean(filter.Groups[2].Value);
+        return filter.Groups[1].Value switch
+        {
+            "on" => previous with { CategoryName = value,
+                Kind = previous.Kind == FinanceQuestionKind.SpendingTotal ? FinanceQuestionKind.CategorySpendTotal : previous.Kind },
+            "at" => previous with { Merchant = value },
+            "using" or "via" => previous with { Account = value },
+            _ => Unknown(reference)
+        };
+    }
+
+    private static bool IsOnlyPeriod(string phrase)
+    {
+        var match = PeriodRegex().Match(phrase);
+        return match.Success && match.Index == 0 && match.Length == phrase.Length;
+    }
+
+    // Only unambiguous, complete follow-up phrases are normalized here. General
+    // multilingual query interpretation remains the responsibility of the voice preset.
+    private static string NormalizeFollowUpText(string text)
+    {
+        var trimmed = text.Trim().TrimEnd('?', '.', '।').Trim().ToLowerInvariant();
+        if (HindiLastMonthRegex().IsMatch(trimmed)) return "what about last month";
+        if (HindiThisMonthRegex().IsMatch(trimmed)) return "what about this month";
+        return trimmed;
+    }
+
+    private static string NormalizePeriodPhrase(string phrase) =>
+        BareMonthRegex().IsMatch(phrase) ? "in " + phrase : phrase;
+
+    private static bool NonOverlapping(DateOnly start, DateOnly end, DateOnly otherStart, DateOnly otherEnd) =>
+        end < otherStart || otherEnd < start;
+
     private static bool ValidPeriod(DateOnly start, DateOnly end, DateOnly reference) =>
         start <= end && start <= reference && end.DayNumber - start.DayNumber <= 365;
 
-    private static bool ValidFilter(string? value) => value is null || value.Trim().Length is > 0 and <= 128;
+    private static bool ValidFilter(string? value) => value is null || Clean(value) is { Length: > 0 and <= 128 };
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim(' ', '?', '.');
     private static FinanceQuestionParseResult Unknown(DateOnly reference) =>
         new(FinanceQuestionKind.Unknown, reference, reference);
@@ -125,8 +239,30 @@ public sealed partial class FinanceQuestionParser
     private static partial Regex AccountRegex();
     [GeneratedRegex(@"\b(?:at|from)\s+(.+)$")]
     private static partial Regex MerchantRegex();
-    [GeneratedRegex(@"\bhow\s+much\b.*?\bon\s+(.+)$")]
+    [GeneratedRegex(@"\b(?:how\s+much|(?:largest|biggest|highest)\s+(?:expense|purchase|transaction))\b.*?\bon\s+(.+)$")]
     private static partial Regex CategoryRegex();
+    [GeneratedRegex(@"^(.+?)\s+(?:compared\s+(?:to|with)|versus|vs\.?)(?:\s+)(.+)$")]
+    private static partial Regex ComparisonRegex();
+    [GeneratedRegex(@"^(compare\s+.+)\s+(?:with|to|against|and)\s+(.+)$")]
+    private static partial Regex ComparePairRegex();
+    [GeneratedRegex(@"^compare\s+(?:my\s+)?(?:spending|expenses)\b")]
+    private static partial Regex ComparePrefixRegex();
+    [GeneratedRegex(@"\b(?:largest|biggest|highest)\s+(?:expense|purchase|transaction)\b")]
+    private static partial Regex LargestRegex();
+    [GeneratedRegex(@"^(?:what\s+about|how\s+about|and)\s+(.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex FollowUpRegex();
+    [GeneratedRegex(@"^compare\s+(?:that|it)\s+(?:to|with|against)\s+(.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex FollowUpCompareRegex();
+    [GeneratedRegex(@"^(on|at|using|via)\s+(.+)$")]
+    private static partial Regex FollowUpFilterRegex();
+    [GeneratedRegex(@"^(?:compare|how|what|which|show|find|largest|biggest|highest)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex QuestionPrefixRegex();
+    [GeneratedRegex(@"^(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+\d{4})?$")]
+    private static partial Regex BareMonthRegex();
+    [GeneratedRegex(@"^(?:aur\s+(?:pichle|pichhle|pichlay|last)\s+(?:mahine|maheene|month)(?:\s+(?:ka\s+kya|mein|me))?|और\s+पिछले\s+महीने(?:\s+का\s+क्या)?|पिछले\s+महीने\s+का\s+क्या)$")]
+    private static partial Regex HindiLastMonthRegex();
+    [GeneratedRegex(@"^(?:aur\s+(?:is|iss|this)\s+(?:mahine|maheene|month)(?:\s+(?:ka\s+kya|mein|me))?|और\s+इस\s+महीने(?:\s+का\s+क्या)?|इस\s+महीने\s+का\s+क्या)$")]
+    private static partial Regex HindiThisMonthRegex();
     [GeneratedRegex(@"\b(?:spend|spent|spending)\b.*\b(?:most|highest|largest)\b")]
     private static partial Regex TopRegex();
     [GeneratedRegex(@"\bwhere\b.*\b(?:spend|spent|money)\b|\b(?:spending|expense)\s+breakdown\b")]
@@ -138,4 +274,5 @@ public sealed partial class FinanceQuestionParser
 }
 
 public sealed record FinanceQuestionParseResult(FinanceQuestionKind Kind, DateOnly PeriodStart, DateOnly PeriodEnd,
-    string? CategoryName = null, string? Merchant = null, string? Account = null, string? Topic = null);
+    string? CategoryName = null, string? Merchant = null, string? Account = null, string? Topic = null,
+    DateOnly? ComparisonPeriodStart = null, DateOnly? ComparisonPeriodEnd = null);

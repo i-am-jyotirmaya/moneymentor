@@ -78,6 +78,19 @@ public sealed class AssistantMessageServiceTests
     }
 
     [Fact]
+    public async Task ProcessAsync_RoutesFollowUpBeforeExpenseCapture()
+    {
+        var processor = new FakeExpenseInputProcessor(ExpenseInputProcessResult.Failed(["Must not capture"]));
+        var questions = new FakeFinanceQuestionService();
+        var id = Guid.NewGuid();
+        var result = await CreateService(expenseProcessor: processor, financeQuestionService: questions)
+            .ProcessAsync(CreateCommand("And last month?") with { FinanceContextId = id }, CancellationToken.None);
+        Assert.Equal(FinanceInputIntent.AskFinanceQuestion, result.Intent);
+        Assert.Equal(id, questions.LastRequest?.ContextId);
+        Assert.Equal(0, processor.ProcessCount);
+    }
+
+    [Fact]
     public async Task ProcessAsync_RoutesIncomeToIncomeProcessor()
     {
         var expenseProcessor = new FakeExpenseInputProcessor(
@@ -305,6 +318,7 @@ public sealed class AssistantMessageServiceTests
     private sealed class FakeFinanceQuestionService : IFinanceQuestionService
     {
         public int AnswerCount { get; private set; }
+        public FinanceQuestionRequest? LastRequest { get; private set; }
 
         public Task<FinanceQuestionAnswerModel> AnswerAsync(
             AppUserContext userContext,
@@ -312,6 +326,7 @@ public sealed class AssistantMessageServiceTests
             CancellationToken cancellationToken)
         {
             AnswerCount++;
+            LastRequest = request;
 
             return Task.FromResult(new FinanceQuestionAnswerModel(
                 FinanceQuestionKind.TopSpendingCategory,

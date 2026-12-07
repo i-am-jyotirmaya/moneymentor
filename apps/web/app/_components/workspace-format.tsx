@@ -65,9 +65,9 @@ export function getCurrentMonthKey() {
 }
 
 export function looksLikeFinanceQuestion(text: string) {
-  return /\b(where|what|which|how much|spent most|total|summary|report)\b/i.test(
-    text,
-  );
+  return /\b(where|what|which|how much|spent most|total|summary|report|compare|largest|biggest|how about)\b/i.test(text)
+    || /^and\s+(?:last|this|today|yesterday|in|during|on|at|using|via|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(text)
+    || /^(?:aur\s+(?:pichle|pichhle|pichlay|last|is|iss|this)\s+(?:mahine|maheene|month)\b|और\s+(?:पिछले|इस)\s+महीने|(?:पिछले|इस)\s+महीने\s+का\s+क्या)/i.test(text);
 }
 
 export function shiftMonthKey(month: string, offset: number) {

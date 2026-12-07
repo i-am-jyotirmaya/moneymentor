@@ -89,6 +89,20 @@ public sealed class VoiceAssistantServiceTests
                 "You spent ₹250.", "2026-11", new(2026, 11, 1), new(2026, 11, 30), "INR", 250m, null, []));
         }
     }
+    [Fact]
+    public async Task FollowUp_DoesNotSendAnAmbiguousUtteranceToProviderOrCapture()
+    {
+        var events = new Events(user);
+        var questions = new Questions();
+        var id = Guid.NewGuid();
+        var service = new VoiceAssistantService(null!, new Profiles(user), new Access(user), new Accounts(user),
+            new Jev(), events, questions, null!);
+        var result = await service.ProcessAsync(Command() with { Text = "What about last month?", FinanceContextId = id },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.Responded, result.Status);
+        Assert.Equal(id, questions.Request?.ContextId);
+        Assert.Empty(events.Saved);
+    }
     private AssistantMessageCommand Command() => new("Bought eggs for 120 and milk for 35 using Kotak UPI", "test", "subject", user.PersonalHouseholdId, InputMode.Voice, null, "INR", "en-IN", null, null);
     private sealed class Parser(VoiceActions actions) : IVoiceActionParser
     {

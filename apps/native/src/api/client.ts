@@ -352,7 +352,7 @@ export class FinanceClient {
       || value.transactionDate.slice(0, 10) !== intent.date) throw new ApiError('The financial event response could not be verified. Check the saved event before another change.', 0, 'unknown');
     return value;
   }
-  async sendAssistant(input: { text: string; inputMode: 'Text' | 'Voice'; householdId?: string; transactionDate?: string; currencyCode?: string; locale?: string }): Promise<AssistantResponse> {
+  async sendAssistant(input: { text: string; inputMode: 'Text' | 'Voice'; householdId?: string; transactionDate?: string; currencyCode?: string; locale?: string; financeContextId?: string }): Promise<AssistantResponse> {
     if (!input.text.trim() || input.text.length > 4000) throw new ApiError("Enter a message of up to 4000 characters.");
     const value = await this.request<AssistantResponse>("/api/assistant/messages", "POST", input);
     if (!value || !["Responded", "NeedsClarification", "Unsupported", "Failed"].includes(value.status)

@@ -36,6 +36,8 @@ public static class MoneyMentorTelemetry
     public static readonly Counter<long> LlmInputTokens = Meter.CreateCounter<long>("spndrr.llm.input_tokens");
     public static readonly Counter<long> LlmOutputTokens = Meter.CreateCounter<long>("spndrr.llm.output_tokens");
     public static readonly Counter<long> LlmUsageMissing = Meter.CreateCounter<long>("spndrr.llm.usage_missing");
+    public static readonly Counter<long> FinanceQueries = Meter.CreateCounter<long>("spndrr.finance.queries");
+    public static readonly Histogram<double> FinanceQueryDuration = Meter.CreateHistogram<double>("spndrr.finance.query.duration", "ms");
     public static readonly ObservableGauge<long> TelemetryHeartbeat = Meter.CreateObservableGauge<long>(
         "spndrr.telemetry.heartbeat", () => 1);
 }

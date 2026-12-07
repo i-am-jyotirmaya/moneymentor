@@ -21,6 +21,14 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
         var user = await profiles.ResolveAsync(new(command.AuthProvider, command.AuthSubject, command.Email, command.DisplayName), ct);
         if (!user.HasCurrentPrivacyConsent) throw new InvalidOperationException("Privacy consent is required for voice processing.");
         var household = await access.ResolveAsync(user, command.HouseholdId, false, ct);
+        // Follow-ups are resolved locally from an opaque, scoped context; never ask the LLM to invent missing history.
+        if (FinanceQuestionParser.IsFollowUp(command.Text))
+        {
+            var followUp = await questions.AnswerAsync(user, new(command.Text, household.HouseholdId,
+                command.TransactionDate ?? user.CurrentDate, command.Locale, ContextId: command.FinanceContextId), ct);
+            return Reply(followUp.Kind == FinanceQuestionKind.Unknown ? AssistantMessageStatus.NeedsClarification : AssistantMessageStatus.Responded,
+                FinanceInputIntent.AskFinanceQuestion, followUp.Answer) with { FinanceAnswer = followUp };
+        }
         var parsed = await parser.ParseAsync(command.Text, command.TransactionDate ?? user.CurrentDate, household.CurrencyCode, ct);
         // Validate the whole response before performing any write. Mixed action batches are
         // deliberately not supported in the POC; they can otherwise partially execute.
@@ -36,7 +44,7 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
             case "QUERY_TRANSACTIONS":
                 var question = data.Question ?? command.Text;
                 var answer = await questions.AnswerAsync(user, new(question, household.HouseholdId,
-                    command.TransactionDate ?? user.CurrentDate, command.Locale, data.Query), ct);
+                    command.TransactionDate ?? user.CurrentDate, command.Locale, data.Query, command.FinanceContextId), ct);
                 return Reply(answer.Kind == FinanceQuestionKind.Unknown ? AssistantMessageStatus.NeedsClarification : AssistantMessageStatus.Responded,
                     FinanceInputIntent.AskFinanceQuestion, answer.Answer) with { FinanceAnswer = answer };
             case "ASK_GOAL_ADVICE":

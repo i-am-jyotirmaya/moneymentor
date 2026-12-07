@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.Diagnostics;
 using MoneyMentor.Application.AppUsers;
 using MoneyMentor.Application.Dashboard;
 using MoneyMentor.Application.FinancialAccounts;
 using MoneyMentor.Application.Transactions;
+using MoneyMentor.Application.Telemetry;
 using MoneyMentor.Domain.Enums;
 
 namespace MoneyMentor.Application.Finance;
@@ -11,14 +13,58 @@ public sealed class FinanceQuestionService(
     IFinanceTransactionReader transactionReader,
     FinanceQuestionParser questionParser,
     IFinancialAccountService? accounts = null,
-    ITransactionSemanticSearch? semanticSearch = null) : IFinanceQuestionService
+    ITransactionSemanticSearch? semanticSearch = null,
+    IFinanceQueryContextStore? contexts = null) : IFinanceQuestionService
 {
     public async Task<FinanceQuestionAnswerModel> AnswerAsync(
         AppUserContext userContext,
         FinanceQuestionRequest request,
         CancellationToken cancellationToken)
     {
-        var parsed = questionParser.Parse(request.Text, request.ReferenceDate ?? userContext.CurrentDate, request.Query);
+        var started = Stopwatch.GetTimestamp();
+        var operation = FinanceQuestionKind.Unknown;
+        var outcome = "failed";
+        try
+        {
+            var reference = request.ReferenceDate ?? userContext.CurrentDate;
+            var householdId = request.HouseholdId ?? userContext.PersonalHouseholdId;
+            FinanceQuestionParseResult parsed;
+            if (request.Query is null && FinanceQuestionParser.IsFollowUp(request.Text))
+            {
+                var previous = request.ContextId is Guid id ? contexts?.Get(id, userContext.UserProfileId, householdId) : null;
+                if (previous is null)
+                {
+                    outcome = "clarification";
+                    return CreateAnswer(FinanceQuestionKind.Unknown, request, new(FinanceQuestionKind.Unknown, reference, reference),
+                        userContext.CurrencyCode, "I don't have the previous finance question anymore. Please repeat it with the period or filter you want.");
+                }
+                parsed = questionParser.ResolveFollowUp(request.Text, reference, previous);
+            }
+            else
+                parsed = questionParser.Parse(request.Text, reference, request.Query);
+            operation = parsed.Kind;
+            var answer = await AnswerCoreAsync(userContext, request, parsed, cancellationToken);
+            outcome = answer.Kind == FinanceQuestionKind.Unknown ? "clarification" : "succeeded";
+            if (answer.Kind != FinanceQuestionKind.Unknown && contexts is not null)
+                answer = answer with { ContextId = contexts.Save(userContext.UserProfileId, householdId, parsed) };
+            return answer;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            outcome = "cancelled";
+            throw;
+        }
+        finally
+        {
+            var tags = new TagList { { "operation", operation.ToString() }, { "outcome", outcome } };
+            MoneyMentorTelemetry.FinanceQueries.Add(1, tags);
+            MoneyMentorTelemetry.FinanceQueryDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds, tags);
+        }
+    }
+
+    private async Task<FinanceQuestionAnswerModel> AnswerCoreAsync(AppUserContext userContext, FinanceQuestionRequest request,
+        FinanceQuestionParseResult parsed, CancellationToken cancellationToken)
+    {
         if (parsed.Kind == FinanceQuestionKind.Unknown)
             return CreateAnswer(FinanceQuestionKind.Unknown, request, parsed, userContext.CurrencyCode,
                 "I can answer questions like where you spent most this month, how much you spent on a category, or your income over a date range. Please specify a supported question and period.");
@@ -26,7 +72,7 @@ public sealed class FinanceQuestionService(
         // The reader resolves household access and excludes deleted and inaccessible rows.
         var period = await transactionReader.ListPeriodTransactionsAsync(userContext, request.HouseholdId,
             parsed.PeriodStart, parsed.PeriodEnd, cancellationToken);
-        var rows = period.Transactions.AsEnumerable();
+        Guid? accountId = null;
         if (parsed.Account is not null)
         {
             if (accounts is not null)
@@ -38,18 +84,15 @@ public sealed class FinanceQuestionService(
                 if (matches.Length != 1)
                     return CreateAnswer(FinanceQuestionKind.Unknown, request, parsed, period.CurrencyCode,
                         "Please specify one account by its configured name.");
-                rows = rows.Where(row => row.AccountId == matches[0].Id);
+                accountId = matches[0].Id;
             }
-            else
-                rows = rows.Where(row => Equal(row.AccountName, parsed.Account));
         }
-        if (parsed.Merchant is not null)
-            rows = rows.Where(row => Equal(row.MerchantName, parsed.Merchant) || Equal(row.SenderName, parsed.Merchant));
-        if (parsed.CategoryName is not null)
-            rows = rows.Where(row => Equal(row.CategoryName, parsed.CategoryName)
-                || Equal(row.ParentCategoryName, parsed.CategoryName));
+        IEnumerable<TransactionModel> Filter(IEnumerable<TransactionModel> rows) => rows.Where(row =>
+            (parsed.Account is null || (accountId is Guid id ? row.AccountId == id : Equal(row.AccountName, parsed.Account)))
+            && (parsed.Merchant is null || Equal(row.MerchantName, parsed.Merchant) || Equal(row.SenderName, parsed.Merchant))
+            && (parsed.CategoryName is null || Equal(row.CategoryName, parsed.CategoryName) || Equal(row.ParentCategoryName, parsed.CategoryName)));
 
-        var selected = rows.ToArray();
+        var selected = Filter(period.Transactions).ToArray();
         if (parsed.Kind == FinanceQuestionKind.SemanticSearch)
         {
             var ownExpenses = selected.Where(row => row.UserProfileId == userContext.UserProfileId
@@ -65,7 +108,8 @@ public sealed class FinanceQuestionService(
                 $"{row.TransactionDate:yyyy-MM-dd}: {row.Description ?? row.MerchantName ?? row.CategoryName ?? "Expense"} ({FormatAmount(row.Amount, period.CurrencyCode)})"));
             return CreateAnswer(parsed.Kind, request, parsed, period.CurrencyCode,
                 matches.Length == 0 ? "No indexed personal expenses matched that topic. Indexing may still be in progress."
-                : $"Possible matches from your indexed personal expenses: {details}. This is not a complete list or a spending total.");
+                : $"Possible matches from your indexed personal expenses: {details}. This is not a complete list or a spending total.")
+                with { Matches = matches.Select(ToMatch).ToArray() };
         }
         var categoryName = parsed.CategoryName is null ? null : selected
             .SelectMany(row => new[] { row.CategoryName, row.ParentCategoryName })
@@ -85,6 +129,32 @@ public sealed class FinanceQuestionService(
 
         switch (parsed.Kind)
         {
+            case FinanceQuestionKind.SpendingComparison:
+                var baselineStart = parsed.ComparisonPeriodStart!.Value;
+                var baselineEnd = parsed.ComparisonPeriodEnd!.Value;
+                var baseline = await transactionReader.ListPeriodTransactionsAsync(userContext, request.HouseholdId,
+                    baselineStart, baselineEnd, cancellationToken);
+                if (!Equal(baseline.CurrencyCode, currency))
+                    return CreateAnswer(FinanceQuestionKind.Unknown, request, parsed, currency,
+                        "The periods could not be compared in the same currency.");
+                var baselineAmount = Filter(baseline.Transactions).Sum(row => row.FinancialImpact.Spending);
+                var difference = spends - baselineAmount;
+                decimal? percentage = baselineAmount > 0m ? decimal.Round(difference / baselineAmount * 100m, 1) : null;
+                var direction = difference > 0m ? "more" : "less";
+                var change = difference == 0m ? "the same amount" : $"{FormatAmount(Math.Abs(difference), currency)} {direction}";
+                return CreateAnswer(parsed.Kind, request, parsed, currency,
+                    $"Your net tracked spending in {scope} was {total}, compared with {FormatAmount(baselineAmount, currency)} in {PeriodLabel(baselineStart, baselineEnd)}: {change}.",
+                    spends, categoryName, categories) with
+                { Comparison = new(baselineStart, baselineEnd, baselineAmount, difference, percentage) };
+            case FinanceQuestionKind.LargestExpense:
+                var largest = expenses.Where(row => row.FinancialImpact.Spending > 0m)
+                    .OrderByDescending(row => row.FinancialImpact.Spending).ThenByDescending(row => row.TransactionDate)
+                    .ThenBy(row => row.Id).FirstOrDefault();
+                return largest is null
+                    ? CreateAnswer(parsed.Kind, request, parsed, currency, $"I do not see any tracked expenses for {scope}.")
+                    : CreateAnswer(parsed.Kind, request, parsed, currency,
+                        $"Your largest positive spending entry in {scope} was {ToMatch(largest).Description}: {FormatAmount(largest.FinancialImpact.Spending, currency)} on {largest.TransactionDate:yyyy-MM-dd}.",
+                        largest.FinancialImpact.Spending, largest.CategoryName) with { Matches = [ToMatch(largest)] };
             case FinanceQuestionKind.TopSpendingCategory:
                 var top = categories.FirstOrDefault();
                 return top is null
@@ -111,6 +181,10 @@ public sealed class FinanceQuestionService(
 
     private static bool Equal(string? left, string? right) =>
         left is not null && string.Equals(left.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static FinanceTransactionMatchModel ToMatch(TransactionModel row) =>
+        new(row.Id, row.TransactionDate, row.Description ?? row.MerchantName ?? row.CategoryName ?? "Expense",
+            row.CategoryName, row.MerchantName, row.FinancialImpact.Spending);
 
     private static string PeriodLabel(DateOnly start, DateOnly end) =>
         start.Day == 1 && end == start.AddMonths(1).AddDays(-1)
