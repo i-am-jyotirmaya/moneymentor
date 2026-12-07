@@ -97,18 +97,24 @@ public sealed class FinanceQuestionService(
         {
             var ownExpenses = selected.Where(row => row.UserProfileId == userContext.UserProfileId
                 && row.FinancialImpact.Spending > 0m).ToArray();
-            var ids = semanticSearch is null || parsed.Topic is null ? null
+            var result = semanticSearch is null || parsed.Topic is null ? null
                 : await semanticSearch.SearchAsync(userContext, ownExpenses, parsed.Topic, cancellationToken);
-            if (ids is null)
+            if (result is null)
                 return CreateAnswer(FinanceQuestionKind.Unknown, request, parsed, period.CurrencyCode,
                     "Semantic search is currently unavailable. Try specifying a category or merchant.");
             var byId = ownExpenses.ToDictionary(row => row.Id);
-            var matches = ids.Distinct().Where(byId.ContainsKey).Select(id => byId[id]).Take(10).ToArray();
+            var matches = result.MatchIds.Distinct().Where(byId.ContainsKey).Select(id => byId[id]).Take(10).ToArray();
             var details = string.Join("; ", matches.Select(row =>
                 $"{row.TransactionDate:yyyy-MM-dd}: {row.Description ?? row.MerchantName ?? row.CategoryName ?? "Expense"} ({FormatAmount(row.Amount, period.CurrencyCode)})"));
+            var coverage = result.Mode == SemanticRetrievalMode.LexicalOnly
+                ? "Only exact keyword matches are available right now."
+                : result.IndexedCount < result.EligibleCount
+                    ? $"Semantic indexing covers {result.IndexedCount} of {result.EligibleCount} eligible expenses; keyword matches may include unindexed expenses."
+                    : "";
             return CreateAnswer(parsed.Kind, request, parsed, period.CurrencyCode,
-                matches.Length == 0 ? "No indexed personal expenses matched that topic. Indexing may still be in progress."
-                : $"Possible matches from your indexed personal expenses: {details}. This is not a complete list or a spending total.")
+                (matches.Length == 0 ? "No personal expenses matched that topic."
+                : $"Possible matches from your personal expenses: {details}. This is not a complete list or a spending total.") +
+                (coverage.Length > 0 ? " " + coverage : ""))
                 with { Matches = matches.Select(ToMatch).ToArray() };
         }
         var categoryName = parsed.CategoryName is null ? null : selected

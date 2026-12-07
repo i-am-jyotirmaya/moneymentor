@@ -40,6 +40,11 @@ services:
       Resend__ReplyTo: ${RESEND_REPLY_TO:-}
       Resend__ApiKey: ${RESEND_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+      FinanceQueries__SemanticSearchEnabled: ${FinanceQueries__SemanticSearchEnabled:-false}
+      FinanceQueries__MinimumSimilarity: ${FinanceQueries__MinimumSimilarity:-0.45}
+      FinanceQueries__PartialMatchMinimumSimilarity: ${FinanceQueries__PartialMatchMinimumSimilarity:-0.60}
+      FinanceQueries__BackfillBatchSize: ${FinanceQueries__BackfillBatchSize:-50}
+      FinanceQueries__BackfillIntervalMinutes: ${FinanceQueries__BackfillIntervalMinutes:-5}
       JEV_API_KEY: ${JEV_API_KEY:-}
       CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
       CARTESIA_MODEL: ${CARTESIA_MODEL:-ink-whisper}

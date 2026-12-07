@@ -226,11 +226,12 @@ public sealed class FinanceQuestionServiceTests
     private sealed class FakeSemanticSearch(params Guid[] ids) : ITransactionSemanticSearch
     {
         public Guid[] Candidates { get; private set; } = [];
-        public Task<IReadOnlyList<Guid>?> SearchAsync(AppUserContext user,
+        public Task<TransactionSemanticSearchResult?> SearchAsync(AppUserContext user,
             IReadOnlyCollection<TransactionModel> authorizedTransactions, string topic, CancellationToken ct)
         {
             Candidates = authorizedTransactions.Select(row => row.Id).ToArray();
-            return Task.FromResult<IReadOnlyList<Guid>?>(ids);
+            return Task.FromResult<TransactionSemanticSearchResult?>(new(ids, SemanticRetrievalMode.Hybrid,
+                authorizedTransactions.Count, authorizedTransactions.Count));
         }
     }
 

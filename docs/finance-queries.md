@@ -33,9 +33,9 @@ The API emits `spndrr.finance.queries` and `spndrr.finance.query.duration` per a
 
 ## Semantic search preview
 
-Set `FinanceQueries__SemanticSearchEnabled=true` and configure the existing OpenAI embedding API key after applying the transaction semantic index migration and reviewing consent. The default is disabled. A worker indexes ten eligible transactions every ten minutes, only for active household members with current privacy consent. Only description and merchant name are embedded; raw transcripts, amounts and account identifiers are not sent. Updated rows are reindexed, and hard deletion cascades to the index.
+Set `FinanceQueries__SemanticSearchEnabled=true` after applying the transaction semantic index migration and reviewing consent. The default is disabled. With the existing OpenAI embedding API key, a worker selects up to 50 eligible expenses every five minutes and embeds/updates them in batches grouped by owner and household. If the key is absent or no current embeddings exist, retrieval uses exact keyword matches rather than making a useless provider call. Only description and merchant name are embedded; raw transcripts, amounts and account identifiers are not sent. Updated rows are reindexed, and hard deletion cascades to the index.
 
-The voice preset can select `semantic_search` with the existing inclusive dates and a required `topic` (e.g. wedding preparations). Search is restricted to the requesting user's own visible expenses, and returns up to ten possible matches, never a total. Missing or stale embeddings are excluded. The similarity threshold is provisional and needs relevance benchmarking.
+The voice preset can select `semantic_search` with the existing inclusive dates and a required `topic` (e.g. wedding preparations). Search is restricted to the requesting user's own visible, current expenses, and returns up to ten possible matches, never a total. Missing or stale embeddings are excluded from dense scoring; exact keyword matches can recover unindexed rows. Hybrid ranking preserves the 0.45 base cosine-similarity cutoff and requires 0.60 for partly matched lexical qualifiers. Both cutoffs are configurable and provisional until live-model calibration. Answers disclose incomplete index coverage or keyword-only fallback. See [the benchmark report](finance-semantic-benchmark.md).
 
 ## Validation
 
@@ -44,5 +44,5 @@ Run `dotnet test apps/api/MoneyMentor.Application.Tests/MoneyMentor.Application.
 ## Next milestones
 
 - Expand explicit structured operations and typed multilingual interpretation.
-- Benchmark semantic retrieval and improve backfill throughput. Keep numerical aggregation deterministic and never treat nearest-neighbor retrieval as a complete expense population.
+- Run the live-model and PostgreSQL benchmarks before calibrating retrieval thresholds or adding approximate indexes. Keep numerical aggregation deterministic and never treat nearest-neighbor retrieval as a complete expense population.
 - Validate the context, answer cards and operational metrics on running API/native/web clients; consider a distributed context store before multi-instance deployment.
