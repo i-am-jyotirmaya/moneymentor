@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MoneyMentor.Application.AppUsers;
 using MoneyMentor.Application.Finance;
 using MoneyMentor.Application.FinancialAccounts;
@@ -56,37 +57,41 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
                 return Reply(AssistantMessageStatus.Unsupported, FinanceInputIntent.Unknown, "I can log transactions, answer finance questions and create savings goals.");
         }
 
-        var intents = new List<TransactionIntent>();
+        var intents = new List<(TransactionIntent Intent, string? PaymentMethod)>();
         foreach (var action in parsed.Actions)
         {
             var d = action.Data;
             if (!TryKind(d.Type, out var kind) || !ValidAmount(d.Amount) || string.IsNullOrWhiteSpace(d.Description)
-                || d.Description.Length > 1024 || d.Account?.Length > 128 || d.CounterpartyAccount?.Length > 128 || d.Merchant?.Length > 256
+                || d.Description.Length > 1024 || d.Merchant?.Length > 256
                 || !TryDate(d.Date, out var date) || date > user.CurrentDate || !ValidCurrency(d.Currency, household.CurrencyCode))
                 return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.ClarificationResponse, "Please repeat the complete transaction with its type, description, amount and optional account.");
             if (kind == TransactionKind.Purchase && user.RequireMerchantForExpenses && string.IsNullOrWhiteSpace(d.Merchant))
                 return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.ClarificationResponse, "Please repeat the complete purchase and include the merchant, as required by your settings.");
-            intents.Add(new(kind, d.Amount!.Value, date ?? command.TransactionDate ?? user.CurrentDate)
+            if (!TryGetTranscriptPhrase(command.Text, d.Account, out var account)
+                || !TryGetTranscriptPhrase(command.Text, d.CounterpartyAccount, out var counterparty)
+                || !TryGetTranscriptPhrase(command.Text, d.PaymentMethod, out var paymentMethod))
+                return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.ClarificationResponse,
+                    "Please repeat the transaction and say the account and payment method separately, if applicable.");
+            intents.Add((new(kind, d.Amount!.Value, date ?? command.TransactionDate ?? user.CurrentDate)
             {
                 HouseholdId = household.HouseholdId, SourceText = command.Text, InputMode = InputMode.Voice,
-                Description = d.Description, Merchant = d.Merchant, AccountAlias = d.Account, CounterpartyAccountAlias = d.CounterpartyAccount
-            });
+                Description = d.Description, Merchant = d.Merchant, AccountAlias = account, CounterpartyAccountAlias = counterparty
+            }, paymentMethod));
         }
         await access.ResolveAsync(user, household.HouseholdId, true, ct);
-        if (intents.Any(i => !string.IsNullOrWhiteSpace(i.AccountAlias) || !string.IsNullOrWhiteSpace(i.CounterpartyAccountAlias)))
+        var visible = intents.Any(i => i.Intent.AccountAlias is not null || i.Intent.CounterpartyAccountAlias is not null)
+            ? (await accounts.ListAsync(user, household.HouseholdId, ct)).Where(a => a.IsActive).ToArray()
+            : [];
+        for (var i = 0; i < intents.Count; i++)
         {
-            var visible = (await accounts.ListAsync(user, household.HouseholdId, ct)).Where(a => a.IsActive).ToArray();
-            for (var i = 0; i < intents.Count; i++)
-            {
-                var intent = intents[i];
-                var from = await ResolveAccountAsync(intent.AccountAlias, visible, ct);
-                var to = await ResolveAccountAsync(intent.CounterpartyAccountAlias, visible, ct);
-                intents[i] = intent with { AccountId = from.Id, AccountAlias = null, CounterpartyAccountId = to.Id,
-                    CounterpartyAccountAlias = null, PaymentChannel = from.Channel ?? to.Channel };
-            }
+            var (intent, paymentMethod) = intents[i];
+            var from = await ResolveAccountAsync(intent.AccountAlias, paymentMethod, visible, true, ct);
+            var to = await ResolveAccountAsync(intent.CounterpartyAccountAlias, null, visible, false, ct);
+            intents[i] = (intent with { AccountId = from.Id, AccountAlias = null, CounterpartyAccountId = to.Id,
+                CounterpartyAccountAlias = null, PaymentChannel = from.Channel }, paymentMethod);
         }
         var saved = new List<TransactionModel>();
-        foreach (var intent in intents)
+        foreach (var (intent, _) in intents)
         {
             try { saved.Add(await events.SaveAsync(user, intent, ct)); }
             catch (FinancialTransactionValidationException)
@@ -97,33 +102,70 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
             }
         }
         var message = string.Join(" ", saved.Select(t => $"Tracked {t.CurrencyCode} {t.Amount:0.##} for {t.Description}."));
-        return Reply(AssistantMessageStatus.Responded, intents.All(i => i.EventKind == TransactionKind.Income) ? FinanceInputIntent.CreateIncome : FinanceInputIntent.CreateExpense, message)
+        return Reply(AssistantMessageStatus.Responded, intents.All(i => i.Intent.EventKind == TransactionKind.Income) ? FinanceInputIntent.CreateIncome : FinanceInputIntent.CreateExpense, message)
             with { Transaction = saved.LastOrDefault(), Transactions = saved };
     }
 
-    private async Task<(Guid? Id, PaymentChannel? Channel)> ResolveAccountAsync(string? alias, FinancialAccountModel[] visible, CancellationToken ct)
+    private async Task<(Guid? Id, PaymentChannel? Channel)> ResolveAccountAsync(string? alias, string? paymentMethod,
+        FinancialAccountModel[] visible, bool resolvePaymentChannel, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(alias)) return (null, null);
+        if (alias is null && paymentMethod is null) return (null, null);
         if (!jev.IsConfigured) throw new VoiceProviderException("Account resolution is not configured.", true);
-        var choices = visible.Select((a, i) => (a, key: $"account_{i}")).ToDictionary(x => x.key, x => $"{x.a.Name}; {x.a.AccountType}; aliases: {string.Join(", ", x.a.Aliases)}");
-        choices["none"] = "No matching or unambiguous configured account";
+        var questions = new Dictionary<string, JevQuestion>();
+        var candidateIds = new Dictionary<string, Guid>();
+        if (alias is not null)
+        {
+            var choices = new Dictionary<string, string> { ["none"] = "No matching or unambiguous configured account" };
+            for (var i = 0; i < visible.Length; i++)
+            {
+                var account = visible[i];
+                var key = $"account_{i}";
+                choices[key] = $"{account.Name}; {account.AccountType}; aliases: {string.Join(", ", account.Aliases)}";
+                candidateIds[key] = account.Id;
+            }
+            questions["account"] = JevQuestion.Choice(
+                "Match the raw account phrase to a configured name or alias. Preserve distinctions such as savings, UPI card and credit card. A bank name with multiple plausible accounts is ambiguous. Choose none if no account clearly matches. Use the payment method only to disambiguate the named account.", choices);
+        }
         var channels = Enum.GetValues<PaymentChannel>().ToDictionary(c => c.ToString(), c => c.ToString());
+        if (resolvePaymentChannel)
+            questions["payment_channel"] = JevQuestion.Choice(
+                "Prefer the explicit payment_method phrase. If absent, use the account phrase only when it explicitly names an instrument used for this payment. NEFT, IMPS and RTGS are BankTransfer. An app alone can be ambiguous. Choose Unknown if the payment channel is unstated or unclear.", channels);
         try
         {
-            var decision = await jev.DecideAsync(new { account = alias }, new Dictionary<string, JevQuestion>
+            var decision = await jev.DecideAsync(new { account = alias, payment_method = paymentMethod }, questions, ct, "account_resolution");
+            Guid? id = null;
+            if (alias is not null)
             {
-                ["account"] = JevQuestion.Choice("Select the matching configured account. Prefer the full name or alias, including UPI/card words. Never guess if ambiguous.", choices),
-                ["payment_channel"] = JevQuestion.Choice("Identify the payment method explicitly indicated by the account phrase; Unknown if not stated.", channels)
-            }, ct, "account_resolution");
-            if (!decision.TryGetChoice("account", out var key, out _) || !choices.ContainsKey(key)
-                || !decision.TryGetChoice("payment_channel", out var channel, out _) || !channels.ContainsKey(channel))
+                if (!decision.TryGetChoice("account", out var key, out _)) throw new JsonException();
+                if (key != "none")
+                {
+                    if (!candidateIds.TryGetValue(key, out var accountId)) throw new JsonException();
+                    id = accountId;
+                }
+            }
+            if (!resolvePaymentChannel) return (id, null);
+            if (!decision.TryGetChoice("payment_channel", out var channel, out _) || !channels.ContainsKey(channel))
                 throw new JsonException();
-            var id = key == "none" ? (Guid?)null : visible[int.Parse(key.AsSpan("account_".Length), CultureInfo.InvariantCulture)].Id;
             var payment = Enum.Parse<PaymentChannel>(channel);
             return (id, payment == PaymentChannel.Unknown ? null : payment);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         { throw new VoiceProviderException("Could not resolve the payment account. No transactions were saved."); }
+    }
+
+    private static bool TryGetTranscriptPhrase(string transcript, string? extracted, out string? phrase)
+    {
+        phrase = null;
+        if (string.IsNullOrWhiteSpace(extracted)) return true;
+
+        var hint = extracted.Trim();
+        if (hint.Length > 128) return false;
+        const string wordCharacter = @"[\p{L}\p{M}\p{N}]";
+        var match = Regex.Match(transcript, $"(?<!{wordCharacter}){Regex.Escape(hint)}(?!{wordCharacter})",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!match.Success) return false;
+        phrase = match.Value;
+        return true;
     }
 
     private static bool ValidAmount(decimal? amount) => amount is > 0 and <= 999999999999m && decimal.Round(amount.Value, 2) == amount;

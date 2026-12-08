@@ -27,12 +27,14 @@ public sealed class VoiceProviderClientTests
     [Fact]
     public async Task OpenRouter_uses_the_preset_and_parses_actions()
     {
-        var payload = JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new { content = """{"actions":[{"action":"LOG_TRANSACTION","data":{"type":"expense","amount":35,"description":"milk","account":"Kotak UPI"}}]}""" } } } });
+        var payload = JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new { content = """{"actions":[{"action":"LOG_TRANSACTION","data":{"type":"expense","amount":35,"description":"milk","account":"Kotak UPI","payment_method":"BHIM"}}]}""" } } } });
         var handler = new Handler(payload);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("https://openrouter.ai/api/v1/") };
         var provider = new OpenRouterVoiceActionParser(client, Options.Create(new VoiceProviderOptions { OpenRouterApiKey = "test-key", OpenRouterPreset = "spndrr" }));
         var result = await provider.ParseAsync("milk 35", new(2026, 11, 30), "INR", TestContext.Current.CancellationToken);
-        Assert.Equal("Kotak UPI", Assert.Single(result.Actions).Data.Account);
+        var action = Assert.Single(result.Actions);
+        Assert.Equal("Kotak UPI", action.Data.Account);
+        Assert.Equal("BHIM", action.Data.PaymentMethod);
         Assert.Equal("/api/v1/chat/completions", handler.Path);
         using var request = JsonDocument.Parse(handler.Body!);
         Assert.Equal("@preset/spndrr", request.RootElement.GetProperty("model").GetString());
