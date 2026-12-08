@@ -26,8 +26,14 @@ categories and explicit relevance labels. Run the offline ranking proxy with:
 python apps/api/evals/benchmark_semantic_retrieval.py
 ```
 
-With an explicitly configured `OPENAI_API_KEY`, `--provider openai` embeds only
-the bundled synthetic data and evaluates the actual production embedding model.
-`--json` prints per-query errors and measured provider timings. No network calls
-are made in the default proxy mode. See [the benchmark report](../../../docs/finance-semantic-benchmark.md)
-for the offline results, limitations and next validation gates.
+With `OPENROUTER_API_KEY` configured, run the NVIDIA Nemotron 3.5 Embed 8B
+trial through OpenRouter:
+
+```sh
+python apps/api/evals/benchmark_semantic_retrieval.py --provider openrouter --json
+```
+
+This mode sends the bundled synthetic fixture. NVIDIA's free endpoint is for
+internal evaluation and excludes confidential and personal data.
+`--json` includes per-query errors and provider timings. The default proxy mode
+runs offline. See the [OpenRouter model page](https://openrouter.ai/nvidia/nemotron-3.5-embed-8b:free/).

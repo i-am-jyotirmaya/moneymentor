@@ -1,6 +1,6 @@
 # Finance semantic retrieval: benchmark and optimization
 
-Date: 2026-12-07. This is an offline benchmark on **synthetic** data, not a measurement of live OpenAI embeddings or Neon. The development environment had Python but no OpenAI key, PostgreSQL/pgvector runner, or .NET SDK.
+The results below come from the 2026-12-07 offline benchmark on **synthetic** data. Live embedding and Neon performance remain unmeasured here.
 
 ## Dataset and method
 
@@ -23,7 +23,7 @@ Date: 2026-12-07. This is an offline benchmark on **synthetic** data, not a meas
 
 Precision/recall/F1 are micro-averaged over returned/relevant matches. MRR and nDCG average over answerable queries; no-answer false-positive rate is the fraction of empty-relevance queries returning anything. The guarded policy answered at least one relevant item for 95.5% of the 22 answerable test queries. The sample is small: zero false positives here is **not** a guarantee in production.
 
-The identical guarded and keyword-only results demonstrate a limitation of the proxy: it does not establish the added value of genuine semantic embeddings. Cross-language wedding paraphrases, vegetable aliases, milk and wedding photography still have misses. The dev-only sweep suggested a stricter proxy cutoff; do not copy that cutoff to OpenAI without a live run.
+The identical guarded and keyword-only results leave the added value of genuine semantic embeddings unmeasured. Cross-language wedding paraphrases, vegetable aliases, milk and wedding photography still have misses. Validate thresholds with the intended embedding model before using them in production.
 
 On the same offline run, Python reranking CPU p95 was ~0.48 ms for the 65-record test corpus, ~8.2 ms for 1,000 repeated synthetic candidate rows and ~71.6 ms for 10,000. These timings exclude embedding creation, SQL execution, network, transaction loading and .NET execution. They are not end-to-end latency or production SLA measurements.
 
@@ -64,9 +64,8 @@ All query result candidate IDs and text remain bounded to the authorized persona
 python apps/api/evals/benchmark_semantic_retrieval.py
 python apps/api/evals/benchmark_semantic_retrieval.py --json
 
-# Explicit opt-in live model run: requires OPENAI_API_KEY in the local environment.
-# This sends only the bundled synthetic fixture, not live transactions.
-python apps/api/evals/benchmark_semantic_retrieval.py --provider openai --json
+# Synthetic trial of Nemotron through OpenRouter. Set OPENROUTER_API_KEY locally.
+python apps/api/evals/benchmark_semantic_retrieval.py --provider openrouter --json
 
 # Optional temp-only database timing, on an isolated pgvector dev database.
 psql "$SPNDRR_TEST_POSTGRES_URI" -v rows=10000 -v scope_rows=1000 -f apps/api/evals/benchmark_semantic_pgvector.sql
@@ -76,6 +75,6 @@ dotnet test apps/api/MoneyMentor.Api.IntegrationTests --filter FullyQualifiedNam
 dotnet test apps/api/MoneyMentor.Application.Tests --filter FullyQualifiedName~TransactionSemanticRankerTests
 ```
 
-The live model harness reports batch input token counts, individual query embedding p50/p95 and per-query error analysis; rerun at the exact deployment configuration. Before increasing rollout or changing defaults, add human-reviewed multilingual cases, validate live relevance and abstention on held-out data, check actual scoped SQL plans and p95, and compare real provider usage to the budget. If the scoped exact query becomes expensive, test HNSW filtering and recall in isolation before adding an approximate index. The optional SQL script uses only generated temporary rows and rolls back.
+The OpenRouter harness reports input token counts, individual query embedding p50/p95 and per-query errors for `nvidia/nemotron-3.5-embed-8b:free`. It requests 1,536 dimensions to match the pgvector width. The free endpoint is for internal synthetic evaluation and excludes confidential and personal data. See the [OpenRouter model page and NVIDIA trial terms](https://openrouter.ai/nvidia/nemotron-3.5-embed-8b:free/).
 
-OpenAI embedding request shape: [official embeddings API reference](https://developers.openai.com/api/reference/resources/embeddings/methods/create).
+Use the intended production provider to validate held-out relevance and abstention before changing defaults. Check scoped SQL plans, p95 and provider usage before increasing rollout. If the scoped exact query becomes expensive, test HNSW filtering and recall in isolation. The optional SQL script uses generated temporary rows and rolls back.

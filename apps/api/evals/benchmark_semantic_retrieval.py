@@ -13,8 +13,10 @@ import time
 import unicodedata
 import urllib.request
 
-MODEL = "text-embedding-3-small"
+MODEL = "nvidia/nemotron-3.5-embed-8b:free"
+EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings"
 DIMENSIONS = 1536
+NATIVE_DIMENSIONS = 4096
 TOP_K = 10
 DENSE_POOL = 50
 MIN_SIMILARITY = 0.45  # Production baseline; don't tune from a proxy.
@@ -77,16 +79,22 @@ def proxy_vectors(documents, queries):
     return [vector(row) for row in doc_features], [vector(features(q["topic"])) for q in queries]
 
 
-def openai_vectors(texts, batch_size=50):
-    key = os.environ.get("OPENAI_API_KEY")
+def openrouter_vectors(texts, input_type, batch_size=50):
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not key:
-        raise SystemExit("OPENAI_API_KEY is required for --provider openai; proxy mode is offline.")
+        raise SystemExit("OPENROUTER_API_KEY is required for --provider openrouter; proxy mode is offline.")
     vectors, latencies, total_tokens = [], [], 0
     for offset in range(0, len(texts), batch_size):
         batch = texts[offset:offset + batch_size]
         request = urllib.request.Request(
-            "https://api.openai.com/v1/embeddings",
-            data=json.dumps({"model": MODEL, "dimensions": DIMENSIONS, "input": batch}).encode(),
+            EMBEDDINGS_URL,
+            data=json.dumps({
+                "model": MODEL,
+                "input": batch,
+                "input_type": input_type,
+                "dimensions": DIMENSIONS,
+                "encoding_format": "float",
+            }).encode(),
             headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
             method="POST",
         )
@@ -99,8 +107,12 @@ def openai_vectors(texts, batch_size=50):
             raise ValueError("Invalid embedding response indices")
         for row in sorted(items, key=lambda item: item["index"]):
             vec = row["embedding"]
+            if len(vec) not in (DIMENSIONS, NATIVE_DIMENSIONS) or not all(map(math.isfinite, vec)):
+                raise ValueError("Invalid embedding dimensions or values")
+            # Match the pgvector width if the route returns the full Matryoshka vector.
+            vec = vec[:DIMENSIONS]
             norm = math.sqrt(sum(v * v for v in vec))
-            if len(vec) != DIMENSIONS or not math.isfinite(norm) or norm == 0:
+            if not math.isfinite(norm) or norm == 0:
                 raise ValueError("Invalid embedding dimensions or values")
             vectors.append([v / norm for v in vec])
         total_tokens += payload.get("usage", {}).get("total_tokens", 0)
@@ -205,16 +217,17 @@ def validate(data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provider", choices=("proxy", "openai"), default="proxy")
+    parser.add_argument("--provider", choices=("proxy", "openrouter"), default="proxy",
+                        help="OpenRouter sends the bundled synthetic fixture to NVIDIA's trial endpoint.")
     parser.add_argument("--json", action="store_true", help="Print full metrics and per-query error analysis as JSON")
     args = parser.parse_args()
     data = json.loads(pathlib.Path(__file__).with_name("semantic-retrieval-v1.json").read_text(encoding="utf-8"))
     validate(data)
     docs, queries = data["documents"], data["queries"]
     provider_stats = None
-    if args.provider == "openai":
-        document_vectors, index_stats = openai_vectors([document_text(d) for d in docs])
-        query_vectors, query_stats = openai_vectors([q["topic"] for q in queries], batch_size=1)
+    if args.provider == "openrouter":
+        document_vectors, index_stats = openrouter_vectors([document_text(d) for d in docs], "search_document")
+        query_vectors, query_stats = openrouter_vectors([q["topic"] for q in queries], "search_query", batch_size=1)
         provider_stats = {"index_batches": index_stats, "individual_queries": query_stats}
     else:
         document_vectors, query_vectors = proxy_vectors(docs, queries)
@@ -242,7 +255,8 @@ def main():
     _, _, _, best_threshold, best_boost, best_partial = max(sweep)
     experiments["hybrid_dev_tuned"] = ("hybrid", 1.0, best_threshold, best_boost, best_partial)
     report = {
-        "provider": args.provider, "model": MODEL if args.provider == "openai" else "word/character TF-IDF proxy (not OpenAI)",
+        "provider": args.provider,
+        "model": MODEL if args.provider == "openrouter" else "word/character TF-IDF proxy",
         "document_count": len(docs), "dev_queries": len(dev), "test_queries": len(test),
         "provider_stats": provider_stats, "dev_selected": {"threshold": best_threshold, "boost": best_boost,
                                                             "partial_threshold": best_partial},
