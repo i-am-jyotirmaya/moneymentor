@@ -118,7 +118,7 @@ internal sealed class MemoryAdmissionService(
             {
                 try
                 {
-                    var vector = await embeddings.EmbedAsync(feedback.Text, cancellationToken);
+                    var vector = await embeddings.EmbedAsync(feedback.Text, EmbeddingInputType.Document, cancellationToken);
                     if (vector is not null)
                         await memoryStore.SaveEmbeddingAsync(id, vector, cancellationToken);
                 }

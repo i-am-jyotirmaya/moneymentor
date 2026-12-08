@@ -32,6 +32,8 @@ x-api-environment: &api-environment
   CARTESIA_LANGUAGE: ${CARTESIA_LANGUAGE:-en}
   VoiceProviders__CartesiaStreamingVersion: ${VoiceProviders__CartesiaStreamingVersion:-2026-08-14}
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  Embeddings__Provider: ${Embeddings__Provider:-OpenAI}
+  Embeddings__SyntheticDataOnly: ${Embeddings__SyntheticDataOnly:-false}
   OPENROUTER_PRESET: ${OPENROUTER_PRESET:-}
   Jev__Model: ${JEV_MODEL:-jev-latest}
   OPENAI_SAFETY_IDENTIFIER_KEY: ${OPENAI_SAFETY_IDENTIFIER_KEY:-}

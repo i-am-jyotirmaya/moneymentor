@@ -1,70 +1,11 @@
 using System.Data;
-using System.Globalization;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using MoneyMentor.Application.Privacy;
-using MoneyMentor.Application.Telemetry;
 using MoneyMentor.Domain.Entities;
 using MoneyMentor.Domain.Enums;
-using MoneyMentor.Infrastructure.Goals;
 using MoneyMentor.Infrastructure.Persistence;
 
 namespace MoneyMentor.Infrastructure.JudgementReports;
-
-internal sealed class MemoryEmbeddingClient(HttpClient client, IOptions<OpenAiGoalPlanningOptions> options)
-{
-    public const int Dimensions = 1536;
-    public const string Model = "text-embedding-3-small";
-    public bool IsEnabled => !string.IsNullOrWhiteSpace(options.Value.ApiKey);
-
-    public async Task<float[]?> EmbedAsync(string text, CancellationToken cancellationToken)
-    {
-        if (!IsEnabled) return null;
-        using var request = new HttpRequestMessage(HttpMethod.Post, "embeddings")
-        {
-            Content = JsonContent.Create(new { model = Model, input = text, dimensions = Dimensions })
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.Value.ApiKey);
-        using var measurement = new ProviderCallMeasurement("openai", "memory_embedding");
-        try
-        {
-            using var response = await client.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode) measurement.HttpError(response.StatusCode);
-            response.EnsureSuccessStatusCode();
-            using var document = await JsonDocument.ParseAsync(
-                await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-            measurement.RecordOpenAiEmbeddingUsage(document.RootElement);
-            var values = document.RootElement.GetProperty("data")[0].GetProperty("embedding")
-                .EnumerateArray().Select(x => x.GetSingle()).ToArray();
-            if (values.Length != Dimensions || values.Any(x => !float.IsFinite(x)))
-                throw new JsonException("Embedding provider returned invalid dimensions or values.");
-            measurement.Succeeded();
-            return values;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        { measurement.Cancelled(); throw; }
-        catch (OperationCanceledException)
-        { measurement.TimedOut(); throw; }
-        catch (JsonException)
-        { measurement.InvalidResponse(); throw; }
-        catch (KeyNotFoundException)
-        { measurement.InvalidResponse(); throw; }
-        catch (InvalidOperationException)
-        { measurement.InvalidResponse(); throw; }
-        catch (HttpRequestException error)
-        { if (error.StatusCode is null) measurement.NetworkError(); throw; }
-    }
-
-    public static string ToVectorLiteral(float[] values)
-    {
-        if (values.Length != Dimensions || values.Any(x => !float.IsFinite(x)))
-            throw new ArgumentException("Embedding must have 1536 finite dimensions.", nameof(values));
-        return "[" + string.Join(',', values.Select(x => x.ToString("R", CultureInfo.InvariantCulture))) + "]";
-    }
-}
 
 internal sealed class FinancialMemoryStore(
     MoneyMentorDbContext dbContext,
@@ -90,12 +31,12 @@ internal sealed class FinancialMemoryStore(
         if (authorized.Length == 0) return [];
 
         var consent = await HasAiConsentAsync(candidate, cancellationToken);
-        if (!consent || !embeddings.IsEnabled || !authorized.Any(x => x.EmbeddingModel == MemoryEmbeddingClient.Model))
+        if (!consent || !embeddings.IsEnabled || !authorized.Any(x => x.EmbeddingModel == embeddings.Model))
             return authorized.Take(5).ToArray();
         try
         {
             var description = candidate.CandidateType + " " + candidate.SubjectKey;
-            var vector = await embeddings.EmbedAsync(description, cancellationToken);
+            var vector = await embeddings.EmbedAsync(description, EmbeddingInputType.Query, cancellationToken);
             if (vector is null) return authorized.Take(5).ToArray();
             var ids = await RankAsync(authorized.Select(x => x.Id).ToArray(),
                 MemoryEmbeddingClient.ToVectorLiteral(vector), cancellationToken);
@@ -112,7 +53,7 @@ internal sealed class FinancialMemoryStore(
         var literal = MemoryEmbeddingClient.ToVectorLiteral(vector);
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE app.financial_context_memories
-            SET "Embedding" = CAST({literal} AS vector(1536)), "EmbeddingModel" = {MemoryEmbeddingClient.Model},
+            SET "Embedding" = CAST({literal} AS vector(1536)), "EmbeddingModel" = {embeddings.Model},
                 "UpdatedAt" = {clock.GetUtcNow()}
             WHERE "Id" = {memoryId}
             """, cancellationToken);
@@ -145,13 +86,17 @@ internal sealed class FinancialMemoryStore(
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT "Id" FROM app.financial_context_memories
-                WHERE "Id" = ANY(@ids) AND "Embedding" IS NOT NULL
+                WHERE "Id" = ANY(@ids) AND "Embedding" IS NOT NULL AND "EmbeddingModel" = @model
                 ORDER BY "Embedding" <=> CAST(@embedding AS vector(1536)) LIMIT 5
                 """;
             var ids = command.CreateParameter();
             ids.ParameterName = "ids";
             ids.Value = authorizedIds;
             command.Parameters.Add(ids);
+            var model = command.CreateParameter();
+            model.ParameterName = "model";
+            model.Value = embeddings.Model;
+            command.Parameters.Add(model);
             var embedding = command.CreateParameter();
             embedding.ParameterName = "embedding";
             embedding.Value = literal;
