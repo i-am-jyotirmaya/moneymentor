@@ -151,11 +151,22 @@ public static class DependencyInjection
         services.AddScoped<MemoryAdmissionService>();
         services.AddSingleton<MemoryAdmissionWakeup>();
         services.AddScoped<JevMemoryAdmissionClient>();
+        services.AddOptions<MemoryEmbeddingOptions>()
+            .Bind(configuration.GetSection(MemoryEmbeddingOptions.SectionName))
+            .Configure<IOptions<OpenAiGoalPlanningOptions>, IOptions<VoiceProviderOptions>>((options, openAi, voice) =>
+            {
+                options.ApiKey = options.IsOpenRouterTrial ? voice.Value.OpenRouterApiKey : openAi.Value.ApiKey;
+            })
+            .Validate(options => Enum.IsDefined(options.Provider)
+                && (!options.IsOpenRouterTrial || options.SyntheticDataOnly),
+                "Embeddings:OpenRouterTrial requires Embeddings:SyntheticDataOnly for an isolated synthetic test environment.")
+            .ValidateOnStart();
         services.AddHttpClient<MemoryEmbeddingClient>((provider, client) =>
         {
+            var useOpenRouter = provider.GetRequiredService<IOptions<MemoryEmbeddingOptions>>().Value.IsOpenRouterTrial;
             var llm = provider.GetRequiredService<IOptions<OpenAiGoalPlanningOptions>>().Value;
-            client.BaseAddress = new Uri("https://api.openai.com/v1/");
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(llm.TimeoutSeconds, 5, 120));
+            client.BaseAddress = new Uri(useOpenRouter ? "https://openrouter.ai/api/v1/" : "https://api.openai.com/v1/");
+            client.Timeout = TimeSpan.FromSeconds(useOpenRouter ? 25 : Math.Clamp(llm.TimeoutSeconds, 5, 120));
         });
         services.AddScoped<JudgmentDecisionService>();
         services.AddSingleton<JudgmentDecisionWakeup>();

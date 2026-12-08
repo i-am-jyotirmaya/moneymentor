@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
-using MoneyMentor.Infrastructure.Goals;
 using MoneyMentor.Infrastructure.JudgementReports;
 using Xunit;
 
@@ -21,7 +20,7 @@ public sealed class MemoryEmbeddingBatchTests
             data = new[] { new { index = first, embedding = values }, new { index = second, embedding = values } }
         });
         using var http = new HttpClient(new Handler(json)) { BaseAddress = new Uri("https://api.openai.com/v1/") };
-        var client = new MemoryEmbeddingClient(http, Options.Create(new OpenAiGoalPlanningOptions { ApiKey = "test-key" }));
+        var client = new MemoryEmbeddingClient(http, Options.Create(new MemoryEmbeddingOptions { ApiKey = "test-key" }));
         await Assert.ThrowsAsync<JsonException>(() => client.EmbedBatchAsync(["expense one", "expense two"],
             TestContext.Current.CancellationToken));
     }

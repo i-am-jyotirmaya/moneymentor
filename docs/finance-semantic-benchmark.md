@@ -53,7 +53,10 @@ These are capacity/request-count calculations, not observed throughput. Rate lim
 | `FinanceQueries__PartialMatchMinimumSimilarity` | 0.60 | At least dense cutoff, at most 0.95 |
 | `FinanceQueries__BackfillBatchSize` | 50 | 1–50 |
 | `FinanceQueries__BackfillIntervalMinutes` | 5 | 1–60; read at worker startup |
-| `OPENAI_API_KEY` | unset | Existing provider key; absent key leaves exact keyword retrieval only |
+| `Embeddings__Provider` | OpenAI | Select OpenAI or the isolated OpenRouter trial |
+| `Embeddings__SyntheticDataOnly` | false | Required opt-in for the trial provider |
+| `OPENAI_API_KEY` | unset | Runtime key when OpenAI is selected |
+| `OPENROUTER_API_KEY` | unset | Runtime trial and benchmark key |
 
 All query result candidate IDs and text remain bounded to the authorized personal transaction list. The feature never uses semantic top-k to calculate total spend.
 

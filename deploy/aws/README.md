@@ -127,6 +127,26 @@ triggers production deployment, so stage the EC2 environment before merging.
   recording ends and produces a backend reply. Do not print the issued token.
   Verify two expenses in a disposable test workspace and confirm two saved rows.
 
+## Trial embeddings on EC2
+
+Use a separate test PostgreSQL database with synthetic transactions, queries, and
+judgment feedback. On the internal test API host, set these variables in
+`/opt/spndrr/.env` and recreate the API container:
+
+```dotenv
+Embeddings__Provider=OpenRouterTrial
+Embeddings__SyntheticDataOnly=true
+```
+
+The embedding client uses the existing `OPENROUTER_API_KEY` and
+`nvidia/nemotron-3.5-embed-8b:free`. NVIDIA's free endpoint is for internal
+evaluation and excludes confidential and personal data. See the [OpenRouter model page](https://openrouter.ai/nvidia/nemotron-3.5-embed-8b:free/). Set
+`Embeddings__Provider=OpenAI` to switch back to `text-embedding-3-small` using
+`OPENAI_API_KEY`. Each reader only searches vectors from the selected model.
+
+The automatic EC2 workflow runs on pushes to `main`. Use a separately
+authorized build and SSM deployment to the test target for branch images.
+
 ## Deploy and migrate
 
 Take a recoverable Neon backup/restore point before migrations. Stop any old Railway API and workers before enabling the EC2 API against the same database; avoid two worker sets writing concurrently. This single-host rollout includes downtime.

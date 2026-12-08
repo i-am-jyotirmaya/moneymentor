@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MoneyMentor.Domain.Entities;
 using MoneyMentor.Domain.Enums;
-using MoneyMentor.Infrastructure.Goals;
 using MoneyMentor.Infrastructure.JudgementReports;
 using MoneyMentor.Infrastructure.Persistence;
 using Xunit;
@@ -37,7 +36,7 @@ public sealed class FinancialMemoryScopeTests(MoneyMentorApiFactory factory)
 
         var embedding = new MemoryEmbeddingClient(new HttpClient
             { BaseAddress = new Uri("https://api.openai.com/v1/") },
-            Options.Create(new OpenAiGoalPlanningOptions()));
+            Options.Create(new MemoryEmbeddingOptions()));
         var store = new FinancialMemoryStore(db, embedding, factory.Clock);
         var personal = await store.GetRelevantAsync(new JudgmentCandidate
             { HouseholdId = household.Id, UserProfileId = owner.Id, Scope = JudgementReportScope.Personal },

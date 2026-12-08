@@ -76,7 +76,7 @@ internal sealed class TransactionSemanticSearch(MoneyMentorDbContext db, MemoryE
             {
                 try
                 {
-                    var vector = await embeddings.EmbedAsync(topic, ct, "finance_semantic_query");
+                    var vector = await embeddings.EmbedAsync(topic, EmbeddingInputType.Query, ct, "finance_semantic_query");
                     if (vector is not null)
                     {
                         var literal = MemoryEmbeddingClient.ToVectorLiteral(vector);
@@ -151,7 +151,7 @@ internal sealed class TransactionSemanticSearch(MoneyMentorDbContext db, MemoryE
                 i."Embedding" <=> CAST(NULLIF({vector ?? ""}, '') AS vector(1536)) AS "Distance"
             FROM app.transactions t
             LEFT JOIN app.transaction_semantic_index i ON i."TransactionId" = t."Id"
-                AND i."Model" = {MemoryEmbeddingClient.Model} AND i."SourceUpdatedAt" = t."UpdatedAt"
+                AND i."Model" = {embeddings.Model} AND i."SourceUpdatedAt" = t."UpdatedAt"
             WHERE t."Id" = ANY({ids}) AND t."UserProfileId" = {owner}
                 AND t."DeletedAt" IS NULL
                 AND EXISTS (SELECT 1 FROM app.privacy_consents c WHERE c."UserProfileId" = t."UserProfileId"
@@ -189,7 +189,7 @@ internal sealed class TransactionSemanticSearch(MoneyMentorDbContext db, MemoryE
                 AND EXISTS (SELECT 1 FROM app.household_members m WHERE m."HouseholdId" = t."HouseholdId"
                     AND m."UserProfileId" = t."UserProfileId" AND m."Status" = {HouseholdMemberStatus.Active.ToString()})
                 AND (COALESCE(t."Description", '') ~ '[^[:space:]]' OR COALESCE(t."MerchantName", '') ~ '[^[:space:]]')
-                AND (i."TransactionId" IS NULL OR i."SourceUpdatedAt" <> t."UpdatedAt" OR i."Model" <> {MemoryEmbeddingClient.Model})
+                AND (i."TransactionId" IS NULL OR i."SourceUpdatedAt" <> t."UpdatedAt" OR i."Model" <> {embeddings.Model})
             ORDER BY t."UpdatedAt", t."Id" LIMIT {BatchSize}
             """).ToListAsync(ct);
         var written = 0;
@@ -216,7 +216,7 @@ internal sealed class TransactionSemanticSearch(MoneyMentorDbContext db, MemoryE
             var literals = vectors.Select(MemoryEmbeddingClient.ToVectorLiteral).ToArray();
             var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO app.transaction_semantic_index ("TransactionId", "SourceUpdatedAt", "Model", "Embedding")
-                SELECT t."Id", t."UpdatedAt", {MemoryEmbeddingClient.Model}, CAST(payload."Embedding" AS vector(1536))
+                SELECT t."Id", t."UpdatedAt", {embeddings.Model}, CAST(payload."Embedding" AS vector(1536))
                 FROM unnest(CAST({ids} AS uuid[]), CAST({stamps} AS timestamptz[]), CAST({literals} AS text[]))
                     AS payload("Id", "Stamp", "Embedding")
                 JOIN app.transactions t ON t."Id" = payload."Id" AND t."UpdatedAt" = payload."Stamp"

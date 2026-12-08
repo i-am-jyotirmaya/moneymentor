@@ -12,7 +12,6 @@ using MoneyMentor.Application.Transactions;
 using MoneyMentor.Domain.Entities;
 using MoneyMentor.Domain.Enums;
 using MoneyMentor.Infrastructure.Dashboard;
-using MoneyMentor.Infrastructure.Goals;
 using MoneyMentor.Infrastructure.JudgementReports;
 using MoneyMentor.Infrastructure.Persistence;
 using Xunit;
@@ -49,7 +48,7 @@ public sealed class TransactionSemanticSearchTests(MoneyMentorApiFactory factory
 
         var handler = new EmbeddingHandler();
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.openai.com/v1/") };
-        var client = new MemoryEmbeddingClient(http, Options.Create(new OpenAiGoalPlanningOptions { ApiKey = "test-key" }));
+        var client = new MemoryEmbeddingClient(http, Options.Create(new MemoryEmbeddingOptions { ApiKey = "test-key" }));
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["FinanceQueries:SemanticSearchEnabled"] = "true", ["FinanceQueries:BackfillBatchSize"] = "50"
@@ -78,6 +77,24 @@ public sealed class TransactionSemanticSearchTests(MoneyMentorApiFactory factory
         Assert.Equal(2, after.EligibleCount);
         Assert.Equal(2, after.IndexedCount);
         Assert.Equal(photo.Id, Assert.Single(after.MatchIds));
+
+        var trialHandler = new EmbeddingHandler();
+        using var trialHttp = new HttpClient(trialHandler) { BaseAddress = new Uri("https://openrouter.ai/api/v1/") };
+        var trialClient = new MemoryEmbeddingClient(trialHttp, Options.Create(new MemoryEmbeddingOptions
+        {
+            Provider = MemoryEmbeddingProvider.OpenRouterTrial, SyntheticDataOnly = true, ApiKey = "trial-key"
+        }));
+        var trialService = new TransactionSemanticSearch(db, trialClient, config, NullLogger<TransactionSemanticSearch>.Instance);
+        var beforeReindex = await trialService.SearchAsync(user, all, "wedding photographer", ct);
+        Assert.Equal(SemanticRetrievalMode.LexicalOnly, beforeReindex!.Mode);
+        Assert.Empty(trialHandler.Requests);
+        Assert.Equal(3, await trialService.IndexBatchAsync(ct));
+        var afterReindex = await trialService.SearchAsync(user, all, "wedding photographer", ct);
+        Assert.Equal(SemanticRetrievalMode.Hybrid, afterReindex!.Mode);
+        Assert.Equal(photo.Id, Assert.Single(afterReindex.MatchIds));
+        var afterRollback = await service.SearchAsync(user, all, "wedding photographer", ct);
+        Assert.Equal(SemanticRetrievalMode.LexicalOnly, afterRollback!.Mode);
+        Assert.Equal(3, await service.IndexBatchAsync(ct));
 
         handler.FailNext = true;
         var fallback = await service.SearchAsync(user, all, "wedding photographer", ct);
