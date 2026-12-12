@@ -34,7 +34,87 @@ public sealed class VoiceAssistantServiceTests
         Assert.Equal(PaymentChannel.UPI, events.Saved[1].PaymentChannel);
         Assert.Equal(InputMode.Voice, events.Saved[1].InputMode);
         Assert.Equal(Command().Text, events.Saved[1].SourceText);
-        Assert.Equal(1, jev.Calls);
+        var resolution = Assert.Single(jev.Calls);
+        Assert.Equal("Kotak UPI", resolution.State.GetProperty("account").GetString());
+        Assert.Equal(JsonValueKind.Null, resolution.State.GetProperty("payment_method").ValueKind);
+    }
+
+    [Fact]
+    public async Task Payment_method_only_preserves_the_spoken_phrase_without_searching_accounts()
+    {
+        var events = new Events(user);
+        var accounts = new Accounts(user);
+        var jev = new Jev("""{"payment_channel":{"type":"choice","choice":"Cash","confidence":0.9}}""");
+        var result = await Service(new([
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: 90, Description: "sabzi", PaymentMethod: "cash"))
+        ]), accounts, events, jev).ProcessAsync(Command() with { Text = "Cash se 90 rupaye ki sabzi li." }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(AssistantMessageStatus.Responded, result.Status);
+        var saved = Assert.Single(events.Saved);
+        Assert.Null(saved.AccountId);
+        Assert.Equal(PaymentChannel.Cash, saved.PaymentChannel);
+        Assert.Equal(0, accounts.ListCalls);
+        var resolution = Assert.Single(jev.Calls);
+        Assert.Equal("Cash", resolution.State.GetProperty("payment_method").GetString());
+        Assert.Equal(JsonValueKind.Null, resolution.State.GetProperty("account").ValueKind);
+        Assert.Equal("payment_channel", Assert.Single(resolution.Questions.Keys));
+    }
+
+    [Fact]
+    public async Task Repayment_resolves_each_account_and_takes_the_method_from_the_funding_side()
+    {
+        var events = new Events(user);
+        var accounts = new Accounts(user);
+        var jev = new Jev(
+            """{"account":{"type":"choice","choice":"account_2","confidence":0.9},"payment_channel":{"type":"choice","choice":"BankTransfer","confidence":0.9}}""",
+            """{"account":{"type":"choice","choice":"account_1","confidence":0.9}}""");
+        var result = await Service(new([
+            new("LOG_TRANSACTION", new(Type: "creditCardPayment", Amount: 5000, Description: "repayment",
+                Account: "SBI", CounterpartyAccount: "Kotak UPI", PaymentMethod: "NEFT"))
+        ]), accounts, events, jev).ProcessAsync(Command() with
+        {
+            Text = "Paid 5000 towards my Kotak UPI from SBI by NEFT."
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(AssistantMessageStatus.Responded, result.Status);
+        var saved = Assert.Single(events.Saved);
+        Assert.Equal(accounts.Sbi, saved.AccountId);
+        Assert.Equal(accounts.Card, saved.CounterpartyAccountId);
+        Assert.Equal(PaymentChannel.BankTransfer, saved.PaymentChannel);
+        Assert.Equal(2, jev.Calls.Count);
+        Assert.Equal("SBI", jev.Calls[0].State.GetProperty("account").GetString());
+        Assert.Equal("NEFT", jev.Calls[0].State.GetProperty("payment_method").GetString());
+        Assert.Equal("Kotak UPI", jev.Calls[1].State.GetProperty("account").GetString());
+        Assert.Equal("account", Assert.Single(jev.Calls[1].Questions.Keys));
+    }
+
+    [Fact]
+    public async Task A_payment_method_inside_another_word_is_rejected()
+    {
+        var events = new Events(user);
+        var jev = new Jev();
+        var result = await Service(new([
+            new("LOG_TRANSACTION", new(Type: "cashback", Amount: 90, Description: "cashback", PaymentMethod: "cash"))
+        ]), new Accounts(user), events, jev).ProcessAsync(Command() with { Text = "I received 90 cashback." }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(AssistantMessageStatus.NeedsClarification, result.Status);
+        Assert.Empty(jev.Calls);
+        Assert.Empty(events.Saved);
+    }
+
+    [Fact]
+    public async Task A_rewritten_account_phrase_prevents_saving_the_whole_batch()
+    {
+        var events = new Events(user);
+        var jev = new Jev();
+        var result = await Service(new([
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: 120, Description: "eggs")),
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: 35, Description: "milk", Account: "Kotak Mahindra Bank"))
+        ]), new Accounts(user), events, jev).ProcessAsync(Command(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(AssistantMessageStatus.NeedsClarification, result.Status);
+        Assert.Empty(jev.Calls);
+        Assert.Empty(events.Saved);
     }
 
     [Fact]
@@ -122,21 +202,30 @@ public sealed class VoiceAssistantServiceTests
     private sealed class Accounts(AppUserContext user) : IFinancialAccountService
     {
         public Guid Card { get; } = Guid.NewGuid();
-        public Task<IReadOnlyCollection<FinancialAccountModel>> ListAsync(AppUserContext context, Guid? householdId, CancellationToken ct) => Task.FromResult<IReadOnlyCollection<FinancialAccountModel>>([
-            new(Guid.NewGuid(), user.PersonalHouseholdId, user.UserProfileId, "Kotak", FinancialAccountType.BankAccount, null, null, "INR", true, []),
-            new(Card, user.PersonalHouseholdId, user.UserProfileId, "Kotak UPI", FinancialAccountType.CreditCard, null, null, "INR", true, [])]);
+        public Guid Sbi { get; } = Guid.NewGuid();
+        public int ListCalls { get; private set; }
+        public Task<IReadOnlyCollection<FinancialAccountModel>> ListAsync(AppUserContext context, Guid? householdId, CancellationToken ct)
+        {
+            ListCalls++;
+            return Task.FromResult<IReadOnlyCollection<FinancialAccountModel>>([
+                new(Guid.NewGuid(), user.PersonalHouseholdId, user.UserProfileId, "Kotak", FinancialAccountType.BankAccount, null, null, "INR", true, []),
+                new(Card, user.PersonalHouseholdId, user.UserProfileId, "Kotak UPI", FinancialAccountType.CreditCard, null, null, "INR", true, []),
+                new(Sbi, user.PersonalHouseholdId, user.UserProfileId, "SBI", FinancialAccountType.BankAccount, null, null, "INR", true, [])]);
+        }
         public Task<FinancialAccountModel> SaveAsync(AppUserContext context, Guid? id, SaveFinancialAccountCommand command, CancellationToken ct) => throw new NotSupportedException();
     }
-    private sealed class Jev : IJevClient
+    private sealed class Jev(params string[] answers) : IJevClient
     {
         public bool IsConfigured => true;
-        public int Calls { get; private set; }
+        public List<(JsonElement State, IReadOnlyDictionary<string, JevQuestion> Questions)> Calls { get; } = [];
         public Task<JevDecision> DecideAsync(object state, IReadOnlyDictionary<string, JevQuestion> questions, CancellationToken ct, string operation = "categorization")
         {
-            Calls++;
             Assert.Equal("account_resolution", operation);
-            Assert.Contains("Kotak UPI", JsonSerializer.Serialize(state));
-            using var document = JsonDocument.Parse("""{"account":{"type":"choice","choice":"account_1","confidence":0.9},"payment_channel":{"type":"choice","choice":"UPI","confidence":0.9}}""");
+            var answer = answers.Length == 0
+                ? """{"account":{"type":"choice","choice":"account_1","confidence":0.9},"payment_channel":{"type":"choice","choice":"UPI","confidence":0.9}}"""
+                : answers[Calls.Count];
+            Calls.Add((JsonSerializer.SerializeToElement(state), questions));
+            using var document = JsonDocument.Parse(answer);
             return Task.FromResult(new JevDecision(document.RootElement));
         }
     }

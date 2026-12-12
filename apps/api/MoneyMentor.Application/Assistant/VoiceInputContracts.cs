@@ -25,7 +25,8 @@ public sealed record VoiceAction(string Action, VoiceActionData Data);
 public sealed record VoiceActionData(string? Type = null, decimal? Amount = null, string? Description = null,
     string? Account = null, string? Merchant = null, string? Date = null, string? Currency = null,
     string? CounterpartyAccount = null, string? Question = null, string? Name = null, int? DurationMonths = null,
-    FinanceQueryPlan? Query = null);
+    FinanceQueryPlan? Query = null,
+    [property: JsonPropertyName("payment_method")] string? PaymentMethod = null);
 
 // Provider details and response bodies must not leak into API errors.
 public sealed class VoiceProviderException(string message, bool unavailable = false) : Exception(message)
