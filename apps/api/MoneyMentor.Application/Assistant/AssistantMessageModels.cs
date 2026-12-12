@@ -24,7 +24,8 @@ public sealed record AssistantMessageCommand(
     string? CurrencyCode,
     string? Locale,
     string? Email,
-    string? DisplayName);
+    string? DisplayName,
+    Guid? FinanceContextId = null);
 
 public sealed record AssistantMessageResult(
     AssistantMessageStatus Status,

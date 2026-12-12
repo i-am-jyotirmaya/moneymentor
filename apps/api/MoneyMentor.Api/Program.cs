@@ -81,6 +81,7 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<MonthlyDashboardBuilder>();
 builder.Services.AddScoped<IMonthlyDashboardService, MonthlyDashboardService>();
 builder.Services.AddScoped<FinanceQuestionParser>();
+builder.Services.AddSingleton<IFinanceQueryContextStore, InMemoryFinanceQueryContextStore>();
 builder.Services.AddScoped<IFinanceQuestionService, FinanceQuestionService>();
 builder.Services.AddScoped<IFinanceInputClassifier, HeuristicFinanceInputClassifier>();
 builder.Services.AddScoped<IAssistantMessageService, AssistantMessageService>();

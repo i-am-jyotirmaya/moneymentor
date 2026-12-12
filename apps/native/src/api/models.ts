@@ -1,3 +1,5 @@
+import type { FinanceQuestionAnswer } from './workspace-models';
+
 // Lifted from PR #36 (packages/finance-core/src/models.ts).
 /** Wire names mirror the existing .NET contracts; no presentation or platform imports. */
 export type EventKind = "Purchase" | "Income" | "Refund" | "Transfer" | "CreditCardPayment" | "Reversal" | "Cashback" | "Fee" | "Interest" | "CashWithdrawal" | "Investment";
@@ -52,6 +54,7 @@ export type AssistantResponse = {
   status: "Responded" | "NeedsClarification" | "Unsupported" | "Failed";
   intent: string; assistantMessage: string | null; transaction: Transaction | null; errors: string[];
   transactions?: Transaction[];
+  financeAnswer?: FinanceQuestionAnswer | null;
 };
 export type TransactionPatch = Partial<{
   amount: number; kind: EventKind; categoryId: string; accountId: string; counterpartyAccountId: string; clearAccount: boolean; clearCounterpartyAccount: boolean; senderName: string; reason: string; description: string; merchantName: string;

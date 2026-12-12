@@ -1,11 +1,12 @@
 "use client";
 
-import type { TransactionListItem } from "@/lib/api";
+import type { FinanceQuestionAnswer, TransactionListItem } from "@/lib/api";
 import { Bot, Mic, Send, X } from "lucide-react";
 import { FormEvent, RefObject } from "react";
 import { EmptyInline, TransactionRow } from "./common-ui";
 import { promptIdeas } from "./workspace-config";
 import { InputMode, Message } from "./workspace-types";
+import { formatMoney } from "./workspace-format";
 
 export function AssistantSection({
   chatEndRef,
@@ -274,7 +275,35 @@ export function ChatMessageBubble({ message }: { message: Message }) {
         }`}
       >
         {message.text}
+        {message.financeAnswer && <FinanceAnswerDetails answer={message.financeAnswer} />}
       </div>
+    </div>
+  );
+}
+
+function FinanceAnswerDetails({ answer }: { answer: FinanceQuestionAnswer }) {
+  const comparison = answer.comparison;
+  const bars = comparison && answer.amount !== null
+    ? [{ name: "Selected period", amount: answer.amount }, { name: "Comparison period", amount: comparison.amount }]
+    : answer.kind === "SpendingBreakdown" ? answer.categories.slice(0, 5) : [];
+  const maximum = Math.max(1, ...bars.map(item => Math.abs(item.amount)));
+  const matches = answer.matches ?? [];
+  if (!bars.length && !matches.length) return null;
+  return (
+    <div className="mt-3 space-y-3" data-testid="finance-answer-details">
+      {bars.map((item, index) => <div className="space-y-1" key={`${item.name}-${index}`}>
+        <div className="flex justify-between gap-2 text-xs">
+          <span>{item.name}</span><strong>{formatMoney(item.amount, answer.currencyCode)}</strong>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-current/10">
+          <div className="h-full rounded-full bg-current opacity-70" style={{ width: `${Math.abs(item.amount) / maximum * 100}%` }} />
+        </div>
+      </div>)}
+      {comparison?.percentageChange != null && <div className="text-xs">Change: {comparison.percentageChange > 0 ? "+" : ""}{comparison.percentageChange}%</div>}
+      {matches.map(match => <div className="space-y-0.5 border-t border-current/10 pt-2 text-xs" key={match.id}>
+        <div className="font-semibold">{match.description} · {formatMoney(match.amount, answer.currencyCode)}</div>
+        <div>{match.transactionDate}{match.categoryName ? ` · ${match.categoryName}` : ""}</div>
+      </div>)}
     </div>
   );
 }

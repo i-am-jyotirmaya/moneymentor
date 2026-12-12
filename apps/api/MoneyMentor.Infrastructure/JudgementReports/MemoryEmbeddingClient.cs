@@ -47,6 +47,11 @@ internal sealed class MemoryEmbeddingClient(HttpClient client, IOptions<MemoryEm
         return result?[0];
     }
 
+    // Batch one owner/household at a time, using the returned index rather than assuming response order.
+    public Task<float[][]?> EmbedBatchAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken,
+        string operation = "finance_semantic_backfill") =>
+        EmbedInputsAsync(texts, texts, EmbeddingInputType.Document, operation, cancellationToken);
+
     private async Task<float[][]?> EmbedInputsAsync(IReadOnlyList<string> texts, object input,
         EmbeddingInputType inputType, string operation, CancellationToken cancellationToken)
     {

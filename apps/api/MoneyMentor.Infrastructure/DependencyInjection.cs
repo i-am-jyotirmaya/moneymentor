@@ -8,6 +8,7 @@ using MoneyMentor.Application.AppUsers;
 using MoneyMentor.Application.Categories;
 using MoneyMentor.Application.Commitments;
 using MoneyMentor.Application.Dashboard;
+using MoneyMentor.Application.Finance;
 using MoneyMentor.Application.Goals;
 using MoneyMentor.Application.Households;
 using MoneyMentor.Application.Judgements;
@@ -186,6 +187,9 @@ public static class DependencyInjection
         services.AddHostedService<JudgmentDecisionWorker>();
         services.AddHostedService<MemoryAdmissionWorker>();
         services.AddScoped<IFinanceTransactionReader, PostgresFinanceTransactionReader>();
+        services.AddScoped<TransactionSemanticSearch>();
+        services.AddScoped<ITransactionSemanticSearch>(provider => provider.GetRequiredService<TransactionSemanticSearch>());
+        services.AddHostedService<TransactionSemanticIndexWorker>();
         services.AddScoped<IPrivacyService, PostgresPrivacyService>();
         services.AddHostedService<DeletedTransactionPurgeService>();
         services.AddHostedService<CommitmentDueWorker>();

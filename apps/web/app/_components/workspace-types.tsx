@@ -1,6 +1,7 @@
 import type {
   CategoryCatalogResponse,
   Commitment,
+  FinanceQuestionAnswer,
   Goal,
   HouseholdDashboard,
   HouseholdInvitation,
@@ -34,6 +35,8 @@ export type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  financeAnswer?: FinanceQuestionAnswer;
+  contextHouseholdId?: string | null;
 };
 
 export type SettingsForm = {

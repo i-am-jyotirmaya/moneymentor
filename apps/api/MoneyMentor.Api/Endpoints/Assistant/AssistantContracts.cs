@@ -13,6 +13,7 @@ public sealed class AssistantMessageRequest
     public string Text { get; init; } = string.Empty;
 
     public Guid? HouseholdId { get; init; }
+    public Guid? FinanceContextId { get; init; }
 
     [MaxLength(32)]
     public string InputMode { get; init; } = "Text";

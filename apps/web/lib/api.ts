@@ -54,7 +54,7 @@ export type GoalPlanFeasibility = "Feasible" | "Stretch" | "NotFeasible" | "Insu
 export type GoalPlanningRunStatus = "Pending" | "Processing" | "Succeeded" | "Failed" | "Cancelled";
 export type CommitmentCadence = "Monthly" | "Quarterly" | "Annual";
 export type AssistantMessageStatus = "Responded" | "NeedsClarification" | "Unsupported" | "Failed";
-export type FinanceQuestionKind = "TopSpendingCategory" | "CategorySpendTotal" | "Unknown";
+export type FinanceQuestionKind = "TopSpendingCategory" | "CategorySpendTotal" | "SpendingTotal" | "SpendingBreakdown" | "IncomeTotal" | "SemanticSearch" | "SpendingComparison" | "LargestExpense" | "Unknown";
 export type JudgementReportCadence = "Weekly" | "Monthly";
 export type JudgementReportScope = "Personal" | "Household";
 export type JudgementReportDirection = "Improved" | "Worsened" | "Stable" | "InsufficientData";
@@ -224,6 +224,9 @@ export type FinanceQuestionAnswer = {
   amount: number | null;
   categoryName: string | null;
   categories: CategorySpendSummary[];
+  contextId?: string | null;
+  comparison?: { periodStart: string; periodEnd: string; amount: number; difference: number; percentageChange: number | null } | null;
+  matches?: { id: string; transactionDate: string; description: string; categoryName: string | null; merchantName: string | null; amount: number }[];
 };
 
 export type AssistantMessageResponse = {
@@ -722,6 +725,7 @@ export function submitAssistantMessage(
     transactionDate?: string;
     currencyCode?: string;
     locale?: string;
+    financeContextId?: string;
   },
 ) {
   return apiRequest<AssistantMessageResponse>("/api/assistant/messages", {

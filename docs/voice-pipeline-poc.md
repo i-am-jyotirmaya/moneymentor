@@ -1,6 +1,6 @@
 # Cartesia + OpenRouter voice POC
 
-This branch changes voice input only. Typed input and direct expense endpoints retain their deterministic parsers and pending-draft support. No provider key is exposed to the client.
+The voice pipeline uses Cartesia for transcription and an OpenRouter preset for intent parsing. Typed expense input and direct expense endpoints retain their deterministic parsers and pending-draft support. No provider key is exposed to the client.
 
 1. On Expo, tap the microphone to open a live Cartesia session. The API issues a 60-second speech-to-text token via authenticated `POST /api/assistant/transcription-session`. Expo streams mono 16 kHz PCM directly to Cartesia Ink 2 and shows each transcript update. Tap Stop or wait for the 30-second limit to send the final text.
 2. Web/Capacitor continues to upload audio through authenticated `POST /api/assistant/transcribe` (`multipart/form-data`, `audio` file, optional `language` query). The API sends that audio to Cartesia batch transcription. Maximum file size is 5 MiB.
@@ -35,7 +35,14 @@ LOG_TRANSACTION data: {type,amount,description,account?,counterpartyAccount?,pay
 - Copy each account and method as a contiguous phrase from this transaction's text. Do not translate, expand, standardize, strip distinguishing qualifiers, choose a saved account, assign an ID, map a payment channel, or copy hints between actions. Omit absent account and method fields. A payment method alone does not require clarification.
 - Use positive numeric amounts. Output date only if the text mentions a date or relative date. Use today only to resolve that date to YYYY-MM-DD. Output currency only when specified in the text. Copy the purchased item or purpose into description and keep the merchant in merchant. Use "Payment" only if no item or purpose was stated. Never invent an amount, merchant or item.
 
-ASK_QUESTION: data {question}. Preserve meaning and timeframe. Do not calculate or answer.
+QUERY_TRANSACTIONS data: {question,query:{operation,periodStart,periodEnd,category?,merchant?,account?,comparisonPeriodStart?,comparisonPeriodEnd?,topic?}}.
+- Use for questions about actual tracked spending or income. Supported operation values are spending_total, spending_breakdown, top_spending_category, income_total, largest_expense, spending_comparison, and semantic_search.
+- Use inclusive ISO dates YYYY-MM-DD relative to today. If no period is given, use the current calendar month. Limit each period to 366 days. Include only explicit filters, preserve exact merchant/account wording, and use category names. Never invent filters, amounts, accounts, SQL, household IDs, or answers.
+- "Where did my money go?" means spending_breakdown. Earned income excludes cashback, transfers and refunds. For largest_expense use the single largest positive spending entry.
+- For spending_comparison, include comparisonPeriodStart and comparisonPeriodEnd for the non-overlapping baseline period. Filters apply to both periods. Omit comparison fields for other operations.
+- Use semantic_search with a short query.topic for examples of related transactions around a fuzzy topic, with the same inclusive dates and explicit filters. Use spending_total for actual totals.
+
+ASK_QUESTION: data {question}. Normalize to English and preserve meaning and timeframe. Never calculate or answer. Prefer QUERY_TRANSACTIONS for supported questions about tracked data. CLARIFY when ambiguous. Never turn an unsupported question into an unfiltered query.
 CREATE_GOAL: data {name,amount,date?,durationMonths?,currency?}. ASK_GOAL_ADVICE: data {}.
 CLARIFY: data {} when a required detail is missing or intent is ambiguous. UNKNOWN: data {} for unsupported, planned, conditional or hypothetical actions.
 Return one action per transaction. Only LOG_TRANSACTION actions may be grouped in one response. A question must never create a transaction.
@@ -56,6 +63,12 @@ Examples, using only the text field as the transcript:
 
 "Paid 60 for milk from Kotak savings by UPI and paid 120 for eggs with cash."
 {"actions":[{"action":"LOG_TRANSACTION","data":{"type":"expense","amount":60,"description":"milk","account":"Kotak savings","payment_method":"UPI"}},{"action":"LOG_TRANSACTION","data":{"type":"expense","amount":120,"description":"eggs","payment_method":"cash"}}]}
+
+"How much did I spend on groceries this month?" (today is 2026-11-30)
+{"actions":[{"action":"QUERY_TRANSACTIONS","data":{"question":"How much did I spend on groceries this month?","query":{"operation":"spending_total","periodStart":"2026-11-01","periodEnd":"2026-11-30","category":"groceries"}}}]}
+
+"I want to save 3 lakh in 8 months for an emergency fund."
+{"actions":[{"action":"CREATE_GOAL","data":{"name":"Emergency fund","amount":300000,"durationMonths":8}}]}
 ```
 
 ## POC limitations and verification

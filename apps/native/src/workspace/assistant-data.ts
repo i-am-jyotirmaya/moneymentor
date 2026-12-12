@@ -1,24 +1,34 @@
 import { ApiError } from '../api/client';
 import type { AssistantResponse, Transaction } from '../api/models';
+import type { FinanceQuestionAnswer } from '../api/workspace-models';
 
-export type AssistantMessage = { role: 'user' | 'assistant'; text: string; addedToTransactions?: true; transaction?: Transaction; undone?: true };
+export type AssistantMessage = { role: 'user' | 'assistant'; text: string; addedToTransactions?: true; transaction?: Transaction; undone?: true; financeAnswer?: FinanceQuestionAnswer; contextHouseholdId?: string | null };
 export function initialAssistantMessages(): AssistantMessage[] {
   return [{ role: 'assistant', text: 'Tell me what you spent or received, or ask where your money went this month.' }];
 }
 export function userMessage(text: string): AssistantMessage {
   return { role: 'user', text: text.trim() };
 }
-export function buildAssistantRequest(text: string, currencyCode: string, householdId: string | null, transactionDate?: string) {
+export function buildAssistantRequest(text: string, currencyCode: string, householdId: string | null, transactionDate?: string, financeContextId?: string) {
   return { text: text.trim(), inputMode: 'Text' as const, householdId: householdId ?? undefined,
-    currencyCode, locale: 'en-IN', ...(transactionDate === undefined ? {} : { transactionDate }) };
+    currencyCode, locale: 'en-IN', ...(transactionDate === undefined ? {} : { transactionDate }),
+    ...(financeContextId ? { financeContextId } : {}) };
 }
-export function responseMessage(result: AssistantResponse): AssistantMessage {
+export function responseMessage(result: AssistantResponse, householdId?: string | null): AssistantMessage {
   return { role: 'assistant', text: result.assistantMessage ?? (result.status === 'NeedsClarification'
     ? 'I need a little more detail before saving this.' : result.transaction ? 'Tracked that expense.' : 'I could not handle that message yet.'),
-    ...(result.status === 'Responded' && result.transaction ? { addedToTransactions: true, transaction: result.transaction } : {}) };
+    ...(result.status === 'Responded' && result.transaction ? { addedToTransactions: true, transaction: result.transaction } : {}),
+    ...(result.status === 'Responded' && result.financeAnswer ? { financeAnswer: result.financeAnswer, contextHouseholdId: householdId } : {}) };
+}
+export function financeContextFor(messages: AssistantMessage[], householdId: string | null) {
+  const last = messages.at(-1);
+  return last?.role === 'assistant' && last.contextHouseholdId === householdId
+    ? last.financeAnswer?.contextId ?? undefined : undefined;
 }
 export function looksLikeFinanceQuestion(text: string) {
-  return /\b(where|what|which|how much|spent most|total|summary|report)\b/i.test(text);
+  return /\b(where|what|which|how much|spent most|total|summary|report|compare|largest|biggest|how about)\b/i.test(text)
+    || /^and\s+(?:last|this|today|yesterday|in|during|on|at|using|via|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(text)
+    || /^(?:aur\s+(?:pichle|pichhle|pichlay|last|is|iss|this)\s+(?:mahine|maheene|month)\b|और\s+(?:पिछले|इस)\s+महीने|(?:पिछले|इस)\s+महीने\s+का\s+क्या)/i.test(text);
 }
 export function assistantError(error: unknown) {
   return error instanceof ApiError ? error.errors.join(' ') : 'Could not reach the Spndrr API. Check that the backend is running.';
