@@ -15,54 +15,38 @@
 /* Native Cobalt Slice theme. Keep both palettes in sync with apps/native/src/ui/theme.ts. */
 :root {
   color-scheme: light dark;
-  --bg: #f4f6fb;
-  --surface: #fff;
-  --raised: #fff;
-  --outline: #dde2ec;
-  --outline-strong: #7c859d;
-  --text: #0e1220;
-  --muted: #4a5168;
-  --primary: #2944d4;
-  --pressed: #2238b8;
-  --accent: #2944d4;
-  --tonal: #f0f2ff;
-  --container: #e3e8ff;
-  --income: #08754a;
-  --food: #b47e15;
-  --travel: #008185;
-  --other: #6b7389;
-  --glow: #dce4ff;
-  --shadow: 0 2px 6px #0e12200f, 0 12px 28px #0e12201a;
-  --hero:
-    radial-gradient(circle at 100% 0%, #7088f58c, transparent 60%),
-    linear-gradient(135deg, #141f63, #1f33a6 55%, #2944d4);
   --display: "Inter Tight", Inter, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0d18;
-    --surface: #121726;
-    --raised: #1a2033;
-    --outline: #262d42;
-    --outline-strong: #6b748e;
-    --text: #eef1f8;
-    --muted: #aeb5c8;
-    --primary: #4a63ec;
-    --pressed: #3b53d6;
-    --accent: #9daeff;
-    --tonal: #161d3a;
-    --container: #1e2a66;
-    --income: #5fd39b;
-    --food: #fda525;
-    --travel: #1fa197;
-    --other: #9aa2b8;
-    --glow: #172868;
-    --shadow: 0 12px 28px #0007;
-    --hero:
-      radial-gradient(circle at 100% 0%, #4a63ec73, transparent 60%),
-      linear-gradient(135deg, #10173f, #18257a 60%, #2a3fc0);
-  }
+/* Resolve these colors independently inside the preview. */
+:root,
+.phone {
+  --bg: light-dark(#f4f6fb, #0a0d18);
+  --surface: light-dark(#fff, #121726);
+  --raised: light-dark(#fff, #1a2033);
+  --outline: light-dark(#dde2ec, #262d42);
+  --outline-strong: light-dark(#7c859d, #6b748e);
+  --text: light-dark(#0e1220, #eef1f8);
+  --muted: light-dark(#4a5168, #aeb5c8);
+  --primary: light-dark(#2944d4, #4a63ec);
+  --pressed: light-dark(#2238b8, #3b53d6);
+  --accent: light-dark(#2944d4, #9daeff);
+  --tonal: light-dark(#f0f2ff, #161d3a);
+  --container: light-dark(#e3e8ff, #1e2a66);
+  --income: light-dark(#08754a, #5fd39b);
+  --food: light-dark(#b47e15, #fda525);
+  --travel: light-dark(#008185, #1fa197);
+  --other: light-dark(#6b7389, #9aa2b8);
+  --glow: light-dark(#dce4ff, #172868);
+  --shadow: 0 2px 6px light-dark(#0e12200f, transparent), 0 12px 28px light-dark(#0e12201a, #0007);
+  --hero:
+    radial-gradient(circle at 100% 0%, light-dark(#7088f58c, #4a63ec73), transparent 60%),
+    linear-gradient(
+      135deg,
+      light-dark(#141f63, #10173f),
+      light-dark(#1f33a6, #18257a) 55%,
+      light-dark(#2944d4, #2a3fc0)
+    );
 }
 
 * {
@@ -368,18 +352,204 @@ li::before {
 li p {
   margin-top: 4px;
 }
-.dashboard {
-  width: min(100%, 420px);
+.preview {
+  width: min(100%, 400px);
   justify-self: center;
+  scroll-margin-top: 24px;
   font-variant-numeric: tabular-nums;
+}
+.preview [hidden] {
+  display: none;
+}
+.preview figcaption,
+.appearance,
+.app-heading,
+.quick-actions,
+.dock,
+.preview button {
+  display: flex;
+  align-items: center;
+}
+.preview figcaption {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.preview figcaption strong {
+  font: 700 1.25rem var(--display);
+}
+.preview button {
+  gap: 6px;
+  min-height: 44px;
+  justify-content: center;
+  border-radius: 14px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.appearance,
+.dock {
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--muted);
+}
+.appearance button {
+  padding: 0 14px;
+}
+.appearance svg,
+.reset svg {
+  width: 17px;
+  height: 17px;
+}
+.phone {
+  display: grid;
+  gap: 16px;
+  padding: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 7px solid #202435;
+  box-shadow:
+    0 0 0 2px #747b90,
+    0 22px 48px -18px #10173f70;
+  border-radius: 44px;
+}
+.app-heading {
+  gap: 8px;
+  padding-inline: 6px;
+}
+.app-heading h3 {
+  font: 700 1.25rem var(--display);
+}
+.reset {
+  margin-left: auto;
+  color: var(--accent);
+  padding: 0 6px;
+}
+.screens {
+  min-height: 460px;
+}
+.quick-actions {
+  gap: 12px;
+  margin-block: 16px;
+}
+.quick-actions button {
+  flex: 1;
+  background: var(--container);
+  color: var(--accent);
+}
+.dock button {
+  flex: 1;
+  flex-direction: column;
+  min-height: 58px;
+  font-size: 0.75rem;
+  gap: 4px;
+}
+.preview button:hover:enabled {
+  background: var(--container);
+  color: var(--accent);
+}
+.preview :is([aria-pressed="true"], [aria-current], [data-compose="log"]) {
+  background: var(--primary);
+  color: white;
+}
+.preview :is([aria-pressed="true"], [aria-current], [data-compose="log"]):hover:enabled {
+  background: var(--pressed);
+  color: white;
+}
+#assistant,
+#transactions {
+  padding: 8px 2px 0;
+}
+#assistant > strong,
+#transactions > strong {
+  font: 700 1.5rem var(--display);
+  letter-spacing: -0.025em;
+}
+#assistant > p,
+.demo-note {
+  font-size: 0.875rem;
+  margin-top: 6px;
+}
+.demo-note {
+  text-align: center;
+  margin-top: 22px;
+}
+.suggestions {
+  display: grid;
+  gap: 8px;
+  margin-block: 20px;
+}
+.suggestions button {
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  padding: 8px;
+}
+.suggestions button:disabled {
+  color: var(--muted);
+  background: var(--bg);
+  cursor: default;
+}
+.suggestions button:disabled::after {
+  content: "✓";
+  color: var(--income);
+}
+.reply {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  background: var(--tonal);
+  border-radius: 18px;
+  color: var(--accent);
+  padding: 14px;
+  font-size: 0.9375rem;
+}
+.reply p {
+  color: var(--text);
+}
+.reply button {
+  grid-column: 2;
+  justify-self: start;
+  padding-inline: 16px;
+  background: var(--surface);
+}
+.entries {
+  background: var(--surface);
+  padding: 2px 16px;
+  margin-top: 12px;
+  border-radius: 20px;
+}
+.entries div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding-block: 5px;
+  line-height: 1.4;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.entries div + div {
+  border-top: 1px solid var(--outline);
+}
+.entries small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.entries b {
+  grid-area: 1 / 2 / 3;
+}
+.entries div:last-child b {
+  color: var(--income);
 }
 .balance,
 .breakdown {
   display: grid;
   align-items: center;
   gap: 16px;
-  padding: 24px;
-  border-radius: 28px;
+  padding: 18px;
+  border-radius: 24px;
 }
 .balance {
   background: var(--hero);
@@ -400,7 +570,7 @@ li p {
 }
 .balance strong {
   display: block;
-  font: 700 2.5rem/1.2 var(--display);
+  font: 700 2.25rem/1.2 var(--display);
   letter-spacing: -0.025em;
 }
 .gauge {
@@ -419,6 +589,10 @@ li p {
   height: 100%;
   stroke-width: 14;
 }
+.gauge b,
+.totals b {
+  font-weight: 700;
+}
 .gauge span {
   font-size: 0.6875rem;
 }
@@ -429,7 +603,7 @@ li p {
   flex-wrap: wrap;
 }
 .totals span {
-  padding: 8px 12px;
+  padding: 8px 10px;
   background: #ffffff24;
   border-radius: 24px;
 }
@@ -438,23 +612,24 @@ li p {
   margin-left: 4px;
 }
 .breakdown {
-  margin-top: 20px;
+  margin-top: 16px;
   background: var(--surface);
   border: 1px solid var(--outline);
   grid-template-columns: 40% 1fr;
   border-radius: 20px;
 }
-.breakdown h3 {
+.breakdown h4 {
+  margin: 0;
   grid-column: 1 / -1;
 }
 .donut {
   aspect-ratio: 1;
   border-radius: 50%;
   background: conic-gradient(
-    var(--accent) 50%,
-    var(--food) 50% 75%,
-    var(--travel) 75% 90%,
-    var(--other) 90%
+    var(--accent) var(--housing-end, 50%),
+    var(--food) 0 var(--food-end, 75%),
+    var(--travel) 0 var(--travel-end, 90%),
+    var(--other) 0
   );
 }
 .donut::before {
@@ -721,6 +896,9 @@ dialog .button {
   article h2 {
     font-size: 1.25rem;
   }
+  .screens {
+    min-height: 442px;
+  }
   .balance,
   .breakdown {
     padding: 16px;
@@ -757,6 +935,28 @@ dialog .button {
   footer .brand {
     font-size: 1.125rem;
   }
+  .preview figcaption strong {
+    font-size: 1.0625rem;
+  }
+  .phone {
+    padding: 10px;
+    gap: 12px;
+    border-radius: 36px;
+  }
+  .appearance button {
+    padding-inline: 9px;
+  }
+  .dock button {
+    font-size: 0.6875rem;
+  }
+  .balance strong {
+    font-size: 1.75rem;
+  }
+  .balance,
+  .breakdown {
+    padding: 12px;
+    gap: 8px;
+  }
   .breakdown {
     grid-template-columns: 35% 1fr;
   }
@@ -779,6 +979,9 @@ dialog .button {
   }
   .button:active {
     transform: scale(0.97);
+  }
+  .screens > div {
+    animation: enter 180ms ease-out;
   }
   .example {
     animation: enter 320ms ease-out;

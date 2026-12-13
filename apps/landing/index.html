@@ -20,6 +20,7 @@
       crossorigin
     />
     <link rel="stylesheet" href="./styles.css" />
+    <script src="./preview.js" defer></script>
     <script src="./waitlist.js" defer></script>
   </head>
   <body id="top">
@@ -60,8 +61,8 @@
             <button class="button" data-waitlist aria-haspopup="dialog">
               Join waitlist <svg aria-hidden="true"><use href="#arrow" /></svg>
             </button>
-            <a href="#how-it-works"
-              >See how it works
+            <a href="#preview"
+              >Try the app
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6" /></svg>
             </a>
           </div>
@@ -138,68 +139,150 @@
           <ol>
             <li>
               <h3>Tell Spndrr what happened</h3>
-              <p>Try “Paid ₹240 for lunch” or “Salary of ₹80,000 came in today.”</p>
+              <p>Tap Add in the preview and choose “Paid ₹240 for lunch”.</p>
             </li>
             <li>
               <h3>Fill in any gaps</h3>
-              <p>If you leave out the amount, the assistant asks before logging the transaction.</p>
+              <p>Try “Took a cab”. Spndrr asks for the fare before logging the trip.</p>
             </li>
             <li>
               <h3>Check in on your month</h3>
-              <p>
-                See how much you’ve saved so far. Ask where you spent the most to dig into the
-                details.
-              </p>
+              <p>Ask how much went on food, then open Dashboard to see what you kept.</p>
             </li>
           </ol>
         </div>
-        <figure class="dashboard" aria-label="Example monthly dashboard">
-          <div class="balance">
-            <div>
-              <span>April so far</span>
-              <strong>+₹28,000</strong>
+        <figure class="preview" id="preview" aria-labelledby="preview-title">
+          <figcaption>
+            <strong id="preview-title">App preview</strong>
+            <div class="appearance" role="group" aria-label="Preview theme" hidden>
+              <button data-mode="light">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="4" />
+                  <path
+                    d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+                  />
+                </svg>
+                Light
+              </button>
+              <button data-mode="dark">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z" />
+                </svg>
+                Dark
+              </button>
             </div>
-            <div class="gauge">
-              <svg viewBox="0 0 100 100" aria-hidden="true">
-                <circle cx="50" cy="50" r="42" opacity=".22" />
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="42"
-                  pathLength="100"
-                  stroke-dasharray="35 65"
-                  transform="rotate(-90 50 50)"
-                />
-              </svg>
-              35% <span>kept</span>
+          </figcaption>
+          <div class="phone">
+            <div class="app-heading">
+              <img src="./assets/spndrr-mark.svg" width="26" height="26" alt="" />
+              <h3 tabindex="-1">Dashboard</h3>
+              <button class="reset" hidden>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 5v6h6M3 11a9 9 0 1 1 2 7" />
+                </svg>
+                Reset
+              </button>
             </div>
-            <div class="totals">
-              <span>↙ In <b>₹80,000</b></span>
-              <span>↗ Out <b>₹52,000</b></span>
+            <div class="screens">
+              <div id="dashboard">
+                <div class="balance">
+                  <div>
+                    <span>April so far</span>
+                    <strong>+₹28,000</strong>
+                  </div>
+                  <div class="gauge">
+                    <svg viewBox="0 0 100 100" aria-hidden="true">
+                      <circle cx="50" cy="50" r="42" opacity=".22" />
+                      <circle
+                        cx="50"
+                        cy="50"
+                        r="42"
+                        pathLength="100"
+                        stroke-dasharray="35 65"
+                        transform="rotate(-90 50 50)"
+                      />
+                    </svg>
+                    <b>35%</b> <span>kept</span>
+                  </div>
+                  <div class="totals">
+                    <span>↙ In <b>₹80,000</b></span>
+                    <span>↗ Out <b>₹52,000</b></span>
+                  </div>
+                </div>
+                <div class="quick-actions" hidden>
+                  <button data-compose="log">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
+                    Add
+                  </button>
+                  <button data-compose="ask">
+                    <svg aria-hidden="true"><use href="#spark" /></svg>
+                    Ask
+                  </button>
+                </div>
+                <div class="breakdown">
+                  <h4>Where it went</h4>
+                  <div class="donut" aria-hidden="true"></div>
+                  <dl>
+                    <div>
+                      <dt>Housing</dt>
+                      <dd data-share="Housing">50%</dd>
+                    </div>
+                    <div>
+                      <dt>Food</dt>
+                      <dd data-share="Food">25%</dd>
+                    </div>
+                    <div>
+                      <dt>Travel</dt>
+                      <dd data-share="Travel">15%</dd>
+                    </div>
+                    <div>
+                      <dt>Other</dt>
+                      <dd data-share="Other">10%</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+              <div id="assistant" hidden>
+                <strong>Log it, or ask about it.</strong>
+                <p>Choose a sample message to try the assistant.</p>
+                <div class="suggestions">
+                  <button data-expense="lunch">Paid ₹240 for lunch</button>
+                  <button data-expense="cab">Took a cab</button>
+                  <button data-question="food">How much went on food?</button>
+                  <button data-question="savings">How much did I save?</button>
+                </div>
+                <div class="reply" hidden>
+                  <svg aria-hidden="true"><use href="#spark" /></svg>
+                  <p role="status"></p>
+                  <button class="fare" hidden>₹360</button>
+                  <button class="undo" hidden>Undo</button>
+                </div>
+              </div>
+              <div id="transactions" hidden>
+                <strong>April</strong>
+                <div class="entries"></div>
+              </div>
+            </div>
+            <div class="dock" role="group" aria-label="Preview screens" hidden>
+              <button aria-controls="assistant">
+                <svg aria-hidden="true"><use href="#spark" /></svg>
+                Assistant
+              </button>
+              <button aria-controls="transactions">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21ZM9 8h6m-6 5h4" />
+                </svg>
+                Transactions
+              </button>
+              <button aria-controls="dashboard" aria-current="page">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z" />
+                </svg>
+                Dashboard
+              </button>
             </div>
           </div>
-          <div class="breakdown">
-            <h3>Where it went</h3>
-            <div class="donut" aria-hidden="true"></div>
-            <dl>
-              <div>
-                <dt>Housing</dt>
-                <dd>50%</dd>
-              </div>
-              <div>
-                <dt>Food</dt>
-                <dd>25%</dd>
-              </div>
-              <div>
-                <dt>Travel</dt>
-                <dd>15%</dd>
-              </div>
-              <div>
-                <dt>Other</dt>
-                <dd>10%</dd>
-              </div>
-            </dl>
-          </div>
+          <p class="demo-note">Sample data only. Nothing is saved.</p>
         </figure>
       </section>
 
