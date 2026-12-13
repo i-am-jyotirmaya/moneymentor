@@ -2,6 +2,12 @@
 
 **Draft for product and engineering review.** This proposal covers native iOS and Android. All thresholds are starting hypotheses for a pilot. No push integration, data collection, model, job or schema change is included.
 
+## How this fits the in-app experience
+
+[Keep users coming back with useful financial insights](keep-user-hooked-using-intelligence.md) describes what someone can learn or do when they open Spndrr. This document governs when to invite them to log. The two preferences are independent. Enabling in-app suggestions never grants permission to send a notification or learn purchase timing.
+
+In the pilot, a quote, goal milestone, weekly review or saved question cannot schedule a push. A reminder tap goes straight to the log composer. Keep it free of suggestions until the person finishes. When the person returns to the dashboard, show at most one relevant follow-up under the in-app rules. Never count the same tap as both a successful reminder and a voluntary return.
+
 ## What the user experiences
 
 Someone who usually buys lunch at 12:45 on workdays might appreciate a check-in at 13:05. If they already logged lunch, stay quiet. Someone who records the entire day after dinner might prefer one evening check-in. If their routine changes, the suggestions should follow it. The goal is to help people remember expenses with as few interruptions as possible.
