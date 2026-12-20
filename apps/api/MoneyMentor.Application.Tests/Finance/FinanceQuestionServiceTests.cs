@@ -135,14 +135,93 @@ public sealed class FinanceQuestionServiceTests
         Assert.NotEqual(first.ContextId, followUp.ContextId);
     }
 
+    [Theory]
+    [InlineData("When did I track the travel? That is 8,500.")]
+    [InlineData("when did i track travel 8500")]
+    [InlineData("when did I track that")]
+    [InlineData("When was it logged?")]
+    [InlineData("Can you tell me when I tracked it?")]
+    [InlineData("When did I log eight thousand five hundred rupees?")]
+    [InlineData("On what date did I record ₹8,500 for Travel?")]
+    public async Task TrackingDates_UsesThePreviousAnswerAndLocalLoggingDate(string text)
+    {
+        var flight = CreateTransaction(TransactionType.Expense, 8500m, "Flights", UserProfileId, HouseholdId)
+            with { ParentCategoryName = "Travel", CreatedAt = new(2026, 6, 19, 19, 30, 0, TimeSpan.Zero) };
+        var rows = new List<TransactionModel> { flight,
+            flight with { Id = Guid.NewGuid(), UserProfileId = OtherUserProfileId },
+            flight with { Id = Guid.NewGuid(), HouseholdId = OtherHouseholdId },
+            flight with { Id = Guid.NewGuid(), DeletedAt = flight.CreatedAt },
+            flight with { Id = Guid.NewGuid(), Type = TransactionType.Income },
+            flight with { Id = Guid.NewGuid(), CategoryName = "Food", ParentCategoryName = null, TransactionDate = new(2026, 5, 8) }
+        };
+        var service = new FinanceQuestionService(new FakeFinanceTransactionReader(rows), new FinanceQuestionParser(),
+            contexts: new InMemoryFinanceQueryContextStore(TimeProvider.System));
+        var first = await service.AnswerAsync(CreateContext(), CreateRequest("Where did I spend most of my money this month?"), CancellationToken.None);
+        Assert.Equal("Travel", first.CategoryName);
+        Assert.Equal(8500m, first.Amount);
+        var may = await service.AnswerAsync(CreateContext(), CreateRequest("And last month?") with { ContextId = first.ContextId }, CancellationToken.None);
+        Assert.Equal("Food", may.CategoryName);
+
+        // The answer refers to Travel even if another category has since overtaken it.
+        rows.Add(CreateTransaction(TransactionType.Expense, 12000m, "Rent", UserProfileId, HouseholdId));
+        rows.Add(flight with { Id = Guid.NewGuid(), CategoryName = "Travel", ParentCategoryName = "Work" });
+        var reply = await service.AnswerAsync(CreateContext(), CreateRequest(text) with
+        {
+            ContextId = first.ContextId, ReferenceDate = new(2026, 7, 1)
+        }, CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.TrackingDates, reply.Kind);
+        Assert.Equal("Travel", reply.CategoryName);
+        Assert.Equal(8500m, reply.Amount);
+        Assert.Contains("logged on 20 Jun 2026", reply.Answer);
+        Assert.Contains("transaction date 10 Jun 2026", reply.Answer);
+        Assert.NotNull(reply.ContextId);
+        Assert.NotEqual(first.ContextId, reply.ContextId);
+
+        rows.Remove(flight);
+        var deleted = await service.AnswerAsync(CreateContext(), CreateRequest("When did I track that?")
+            with { ContextId = reply.ContextId }, CancellationToken.None);
+        Assert.Equal(FinanceQuestionKind.Unknown, deleted.Kind);
+        Assert.Null(deleted.Amount);
+    }
+
     [Fact]
-    public async Task FollowUp_WithForeignOrExpiredContext_RequestsClarification()
+    public async Task TrackingDates_ExplainsNetTotalAndPreservesAccountAndMerchant()
+    {
+        var row = CreateTransaction(TransactionType.Expense, 6000m, "Travel", UserProfileId, HouseholdId)
+            with { MerchantName = "Jet", AccountName = "Kotak", CreatedAt = new(2026, 6, 10, 6, 0, 0, TimeSpan.Zero) };
+        var service = new FinanceQuestionService(new FakeFinanceTransactionReader([
+            row, row with { Id = Guid.NewGuid(), Amount = 3000m },
+            row with { Id = Guid.NewGuid(), Amount = 500m, Kind = TransactionKind.Refund },
+            row with { Id = Guid.NewGuid(), AccountName = "Other" },
+            row with { Id = Guid.NewGuid(), MerchantName = "Other" }
+        ]), new FinanceQuestionParser(), contexts: new InMemoryFinanceQueryContextStore(TimeProvider.System));
+        var first = await service.AnswerAsync(CreateContext(),
+            CreateRequest("How much did I spend on Travel at Jet using Kotak this month?"), CancellationToken.None);
+        var answer = await service.AnswerAsync(CreateContext(), CreateRequest("When did I track that 8500?")
+            with { ContextId = first.ContextId }, CancellationToken.None);
+        Assert.Equal(8500m, answer.Amount);
+        Assert.Contains("3 entries", answer.Answer);
+        Assert.Contains("USD -500", answer.Answer);
+
+        foreach (var text in new[] { "When did I track Food?", "When did I track Travel 7000?" })
+        {
+            var mismatch = await service.AnswerAsync(CreateContext(), CreateRequest(text)
+                with { ContextId = first.ContextId }, CancellationToken.None);
+            Assert.Equal(FinanceQuestionKind.Unknown, mismatch.Kind);
+            Assert.Null(mismatch.Amount);
+        }
+    }
+
+    [Theory]
+    [InlineData("And last month?")]
+    [InlineData("When did I track that?")]
+    public async Task FollowUp_WithForeignOrExpiredContext_RequestsClarification(string text)
     {
         var clock = new TestClock();
         var store = new InMemoryFinanceQueryContextStore(clock);
         var service = new FinanceQuestionService(new FakeFinanceTransactionReader([]), new FinanceQuestionParser(), contexts: store);
-        var first = await service.AnswerAsync(CreateContext(), CreateRequest("How much did I spend this month?"), CancellationToken.None);
-        var request = CreateRequest("And last month?") with { ContextId = first.ContextId };
+        var first = await service.AnswerAsync(CreateContext(), CreateRequest("How much did I spend on Travel this month?"), CancellationToken.None);
+        var request = CreateRequest(text) with { ContextId = first.ContextId };
         var foreignUser = await service.AnswerAsync(CreateContext() with { UserProfileId = OtherUserProfileId }, request, CancellationToken.None);
         var foreignHousehold = await service.AnswerAsync(CreateContext(), request with { HouseholdId = OtherHouseholdId }, CancellationToken.None);
         clock.Now = clock.Now.AddMinutes(16);

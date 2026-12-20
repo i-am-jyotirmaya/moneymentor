@@ -116,6 +116,7 @@ public static class DependencyInjection
         services.AddScoped<IAuthRepository, PostgresAuthRepository>();
         services.AddScoped<IAppUserProfileService, PostgresAppUserProfileService>();
         services.AddScoped<ITransactionService, PostgresTransactionService>();
+        services.AddScoped<IChatHistoryService, PostgresChatHistoryService>();
         services.AddScoped<TransactionModelMapper>();
         services.AddScoped<PostgresFinancialAccountService>();
         services.AddScoped<MoneyMentor.Application.FinancialAccounts.IFinancialAccountService>(sp => sp.GetRequiredService<PostgresFinancialAccountService>());

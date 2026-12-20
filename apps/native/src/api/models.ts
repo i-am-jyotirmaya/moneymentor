@@ -38,7 +38,7 @@ export type Transaction = {
   confidence: number; visibility: Visibility; createdAt: string; updatedAt: string;
   updatedByDisplayName?: string | null; purgeAfter?: string | null; deletedAt?: string | null; financialImpact?: { spending: number; income: number; investment: number; rewards: number };
 };
-export type TransactionPage = { items: Transaction[]; page: number; pageSize: number; totalCount: number; totalPages: number; month: string };
+export type TransactionPage = { firstTransactionMonth?: string | null; items: Transaction[]; page: number; pageSize: number; totalCount: number; totalPages: number; month: string };
 export type TransactionIntent = {
   eventKind: EventKind; amount: number; date: string;
   accountId: string; categoryId: string; householdId: string;

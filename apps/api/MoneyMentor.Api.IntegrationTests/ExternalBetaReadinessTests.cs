@@ -20,6 +20,115 @@ public sealed class ExternalBetaReadinessTests(MoneyMentorApiFactory factory)
     private const string Password = "BetaPassword1";
 
     [Fact]
+    public async Task Chat_sync_is_incremental_reinstallable_and_never_replays_capture()
+    {
+        const string route = "/api/assistant/history/sync";
+        using var client = factory.CreateClient();
+        var session = await SignupAsync(client, UniqueEmail("sync"), "Chat sync");
+        Authorize(client, session.AccessToken);
+        var households = await client.GetFromJsonAsync<JsonObject>("/api/households");
+        var householdId = households!["defaultHouseholdId"]!.GetValue<Guid>();
+        var batch = Enumerable.Range(0, 40).Select(i => new
+        {
+            id = Guid.NewGuid(), role = "user", text = $"spent {i + 1} on dinner", sentAt = 1700000000000L + i
+        }).ToArray();
+        async Task<JsonObject> Sync(object body)
+        {
+            var response = await client.PostAsJsonAsync(route, body);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        }
+        var first = await Sync(new { householdId, messages = batch });
+        Assert.Equal(40, first["messages"]!.AsArray().Count);
+        var after = first["cursor"]!.GetValue<string>();
+        var retry = await Sync(new { householdId, after, messages = batch });
+        Assert.Empty(retry["messages"]!.AsArray());
+        var late = new { id = Guid.NewGuid(), role = "assistant", text = "Earlier answer", sentAt = 1600000000000L, contextId = Guid.NewGuid() };
+        var delta = await Sync(new { householdId, after, messages = new[] { late } });
+        Assert.Equal(late.contextId, Assert.Single(delta["messages"]!.AsArray())!["contextId"]!.GetValue<Guid>());
+        var restored = await Sync(new { householdId, messages = Array.Empty<object>() });
+        Assert.True(restored["hasMore"]!.GetValue<bool>());
+        Assert.Equal(after, restored["cursor"]!.GetValue<string>());
+        Assert.Equal(batch.Select(x => x.id), restored["messages"]!.AsArray().Select(m => m!["id"]!.GetValue<Guid>()));
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonObject>("/api/transactions"))!["totalCount"]!.GetValue<int>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(route,
+            new { householdId, messages = new[] { late with { role = "system" } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(route,
+            new { householdId, messages = new[] { late with { text = "Changed" } } })).StatusCode);
+    }
+
+    [Fact]
+    public async Task First_transaction_month_uses_all_visible_dates_and_ignores_trash()
+    {
+        using var client = factory.CreateClient();
+        var session = await SignupAsync(client, UniqueEmail("month-range"), "Months");
+        Authorize(client, session.AccessToken);
+        async Task<string?> Earliest()
+        {
+            var page = await client.GetFromJsonAsync<JsonObject>("/api/transactions?month=2026-06");
+            Assert.Empty(page!["items"]!.AsArray());
+            return page["firstTransactionMonth"]?.GetValue<string>();
+        }
+        Assert.Null(await Earliest());
+        async Task<Guid> Log(string transactionDate)
+        {
+            var response = await client.PostAsJsonAsync("/api/assistant/messages", new { text = "spent 120 on lunch", transactionDate });
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonObject>())!["transaction"]!["id"]!.GetValue<Guid>();
+        }
+        await Log("2026-07-01");
+        var oldest = await Log("2026-05-10");
+        Assert.Equal("2026-05", await Earliest());
+        (await client.DeleteAsync($"/api/transactions/{oldest}")).EnsureSuccessStatusCode();
+        Assert.Equal("2026-07", await Earliest());
+        (await client.PostAsync($"/api/transactions/{oldest}/restore", null)).EnsureSuccessStatusCode();
+        Assert.Equal("2026-05", await Earliest());
+    }
+
+    [Fact]
+    public async Task Tracking_date_questions_are_read_only_even_with_a_quoted_amount_or_missing_context()
+    {
+        using var client = factory.CreateClient();
+        var session = await SignupAsync(client, UniqueEmail("tracking"), "Travel test");
+        Authorize(client, session.AccessToken);
+        async Task<JsonObject> SendAsync(object body)
+        {
+            var response = await client.PostAsJsonAsync("/api/assistant/messages", body);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        }
+
+        var saved = await SendAsync(new { text = "spent 8500 on a flight", transactionDate = "2026-06-08" });
+        var original = saved["transaction"]!;
+        var first = await SendAsync(new { text = "Where did I spend most of my money last month?" });
+        Assert.Equal("Travel", first["financeAnswer"]!["categoryName"]!.GetValue<string>());
+        var financeContextId = first["financeAnswer"]!["contextId"]!.GetValue<Guid>();
+        const string question = "When did I track the travel? That is 8,500.";
+        foreach (var (text, inputMode) in new[] { (question, "Text"), ("When did I track that?", "Text"),
+            ("when did i track travel 8500", "Voice") })
+        {
+            var reply = await SendAsync(new { text, inputMode, financeContextId });
+            Assert.Equal("AskFinanceQuestion", reply["intent"]!.GetValue<string>());
+            Assert.Equal("Responded", reply["status"]!.GetValue<string>());
+            Assert.Null(reply["transaction"]);
+            Assert.Empty(reply["transactions"]!.AsArray());
+            Assert.Contains("logged on 2 Jul 2026", reply["assistantMessage"]!.GetValue<string>());
+            Assert.Contains("transaction date 8 Jun 2026", reply["assistantMessage"]!.GetValue<string>());
+            financeContextId = reply["financeAnswer"]!["contextId"]!.GetValue<Guid>();
+        }
+        var missing = await SendAsync(new { text = question });
+        Assert.Equal("NeedsClarification", missing["status"]!.GetValue<string>());
+        Assert.Equal("AskFinanceQuestion", missing["intent"]!.GetValue<string>());
+        Assert.Null(missing["transaction"]);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MoneyMentorDbContext>();
+        var household = original["householdId"]!.GetValue<Guid>();
+        var entries = await db.Transactions.Where(row => row.HouseholdId == household).ToArrayAsync();
+        Assert.Equal(original["id"]!.GetValue<Guid>(), Assert.Single(entries).Id);
+    }
+
+    [Fact]
     public async Task Health_checks_report_live_and_migrated_postgresql_ready()
     {
         using var client = factory.CreateClient();
@@ -179,6 +288,18 @@ public sealed class ExternalBetaReadinessTests(MoneyMentorApiFactory factory)
         capture.EnsureSuccessStatusCode();
         var captureJson = await capture.Content.ReadFromJsonAsync<JsonObject>();
         var transactionId = captureJson!["transaction"]!["id"]!.GetValue<Guid>();
+
+        const string sync = "/api/assistant/history/sync";
+        var syncBody = new { householdId, messages = new[] { new { id = Guid.NewGuid(), role = "assistant",
+            text = "Recorded", sentAt = 1700000000000L, transactionId } } };
+        var ownerHistory = await ownerClient.PostAsJsonAsync(sync, syncBody);
+        ownerHistory.EnsureSuccessStatusCode();
+        Assert.Single((await ownerHistory.Content.ReadFromJsonAsync<JsonObject>())!["transactions"]!.AsArray());
+        var read = new { householdId, messages = Array.Empty<object>() };
+        var viewerHistory = await viewerClient.PostAsJsonAsync(sync, read);
+        viewerHistory.EnsureSuccessStatusCode();
+        Assert.Empty((await viewerHistory.Content.ReadFromJsonAsync<JsonObject>())!["messages"]!.AsArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await outsiderClient.PostAsJsonAsync(sync, read)).StatusCode);
 
         var viewerFamilyRead = await viewerClient.GetAsync($"/api/transactions?householdId={householdId}");
         viewerFamilyRead.EnsureSuccessStatusCode();

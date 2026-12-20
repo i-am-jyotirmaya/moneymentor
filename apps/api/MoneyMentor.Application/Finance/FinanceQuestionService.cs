@@ -46,7 +46,10 @@ public sealed class FinanceQuestionService(
             var answer = await AnswerCoreAsync(userContext, request, parsed, cancellationToken);
             outcome = answer.Kind == FinanceQuestionKind.Unknown ? "clarification" : "succeeded";
             if (answer.Kind != FinanceQuestionKind.Unknown && contexts is not null)
-                answer = answer with { ContextId = contexts.Save(userContext.UserProfileId, householdId, parsed) };
+            {
+                var context = parsed with { ResultCategory = answer.CategoryName };
+                answer = answer with { ContextId = contexts.Save(userContext.UserProfileId, householdId, context) };
+            }
             return answer;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -93,6 +96,8 @@ public sealed class FinanceQuestionService(
             && (parsed.CategoryName is null || Equal(row.CategoryName, parsed.CategoryName) || Equal(row.ParentCategoryName, parsed.CategoryName)));
 
         var selected = Filter(period.Transactions).ToArray();
+        if (parsed.Kind == FinanceQuestionKind.TrackingDates)
+            return TrackingDates(request, parsed, period.CurrencyCode, selected, userContext.TimeZone);
         if (parsed.Kind == FinanceQuestionKind.SemanticSearch)
         {
             var ownExpenses = selected.Where(row => row.UserProfileId == userContext.UserProfileId
@@ -122,7 +127,7 @@ public sealed class FinanceQuestionService(
             .FirstOrDefault(name => Equal(name, parsed.CategoryName)) ?? parsed.CategoryName;
         var expenses = selected.Where(row => row.FinancialImpact.Spending != 0m).ToArray();
         var spends = expenses.Sum(row => row.FinancialImpact.Spending);
-        var categories = expenses.GroupBy(row => row.ParentCategoryName ?? row.CategoryName ?? "Uncategorized",
+        var categories = expenses.GroupBy(SpendingCategory,
                 StringComparer.OrdinalIgnoreCase)
             .Select(group => new CategorySpendSummaryModel(group.Key, group.Sum(row => row.FinancialImpact.Spending),
                 null, SpendingJudgment.Healthy, "Net tracked spending."))
@@ -183,6 +188,42 @@ public sealed class FinanceQuestionService(
                     $"You spent {total} in {scope} (net of refunds and reversals).",
                     spends, categoryName, categories);
         }
+    }
+
+    private static string SpendingCategory(TransactionModel row) =>
+        row.ParentCategoryName ?? row.CategoryName ?? "Uncategorized";
+
+    private static FinanceQuestionAnswerModel TrackingDates(FinanceQuestionRequest request,
+        FinanceQuestionParseResult parsed, string currency, TransactionModel[] selected, string timeZone)
+    {
+        var category = parsed.ResultCategory!;
+        // A category total may include several purchases and refunds. Always re-read
+        // visible entries instead of treating the user's quoted total as one expense.
+        var rows = selected.Where(row => row.FinancialImpact.Spending != 0m
+                && (Equal(parsed.CategoryName, category) || Equal(SpendingCategory(row), category)))
+            .OrderByDescending(row => row.CreatedAt).ThenBy(row => row.Id).ToArray();
+        var total = rows.Sum(row => row.FinancialImpact.Spending);
+        if (rows.Length == 0 || !FinanceQuestionParser.ReferencesAnswer(request.Text, category, total))
+            return CreateAnswer(FinanceQuestionKind.Unknown, request, parsed, currency,
+                $"I couldn’t match that to the {category} spending for {PeriodLabel(parsed.PeriodStart, parsed.PeriodEnd)}. Which category and period did you mean?");
+
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(
+            UserTimeZone.TryNormalize(timeZone, out var id) ? id : UserTimeZone.DefaultId);
+        static string Date(DateOnly date) => date.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+        string Entry(TransactionModel row)
+        {
+            var logged = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(row.CreatedAt, zone).DateTime);
+            var purchase = logged == row.TransactionDate ? "" : $" (transaction date {Date(row.TransactionDate)})";
+            return $"{FormatAmount(row.FinancialImpact.Spending, currency)} logged on {Date(logged)}{purchase}";
+        }
+
+        const int limit = 5;
+        var message = rows.Length == 1
+            ? $"{category} · {Entry(rows[0])}."
+            : $"{category} totaled {FormatAmount(total, currency)} across {rows.Length} entries.\n"
+                + string.Join("\n", rows.Take(limit).Select(Entry));
+        if (rows.Length > limit) message += $"\nShowing the {limit} most recently logged entries.";
+        return CreateAnswer(parsed.Kind, request, parsed, currency, message, total, category);
     }
 
     private static bool Equal(string? left, string? right) =>

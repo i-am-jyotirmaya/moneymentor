@@ -13,7 +13,8 @@ public enum FinanceQuestionKind
     IncomeTotal,
     SemanticSearch,
     SpendingComparison,
-    LargestExpense
+    LargestExpense,
+    TrackingDates
 }
 
 // Bounded provider output: never accepts SQL, identity, scope or monetary results.

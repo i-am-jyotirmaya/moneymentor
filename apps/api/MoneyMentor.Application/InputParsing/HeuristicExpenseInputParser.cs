@@ -252,6 +252,15 @@ public sealed class HeuristicExpenseInputParser : IExpenseInputParser
         }
     }
 
+    // A quoted amount can identify a previous answer without creating an expense draft.
+    internal static (decimal? Amount, string RemainingText) ExtractQuotedAmount(string text)
+    {
+        var match = ExtractAmount(text, []);
+        return match is null
+            ? (null, text)
+            : (match.Amount, text.Remove(match.Span.Start, match.Span.Length));
+    }
+
     private static AmountMatch? ExtractAmount(string sourceText, IReadOnlyCollection<TextSpan> dateSpans)
     {
         var matches = AmountRegex.Matches(sourceText);
@@ -272,7 +281,7 @@ public sealed class HeuristicExpenseInputParser : IExpenseInputParser
             numberText = ExpenseInputTextNormalizer.RemoveWhitespace(numberText);
 
             if (!decimal.TryParse(numberText, NumberStyles.Number, InvariantCulture, out var numericValue)
-                || numericValue <= 0)
+                || numericValue <= 0 || numericValue > 100_000_000m)
             {
                 continue;
             }

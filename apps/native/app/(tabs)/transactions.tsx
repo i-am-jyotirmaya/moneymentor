@@ -5,7 +5,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { Transaction } from '../../src/api/models';
 import { useSession } from '../../src/auth/session';
-import { formatDate, formatMoney, formatMonthKey, getCurrentMonthKey, getMonthOptions, shiftMonthKey } from '../../src/lib/format';
+import { formatDate, formatMoney, formatMonthKey, getCurrentMonthKey, shiftMonthKey } from '../../src/lib/format';
 import { Money } from '../../src/ui/Money';
 import { Card, EmptyState, FilterChips, Icon, PressableScale, TxRow, useThemedStyles, type IconName } from '../../src/ui';
 import { useTheme, type ThemeValue } from '../../src/ui/ThemeProvider';
@@ -13,7 +13,8 @@ import { useDockSpace } from '../../src/workspace/dock';
 import { fetchMonthly } from '../../src/workspace/monthly-trend';
 import { useWorkspace } from '../../src/workspace/context';
 import { Action, ErrorNotice, Loading } from '../../src/workspace/ui';
-import { Choice } from '../../src/workspace/choice';
+import { TransactionMonthPicker } from '../../src/workspace/transaction-month-picker';
+import { monthRange } from '../../src/workspace/transaction-months';
 import { buildTransactionPatch, filterCounts, groupByDay, matchesFilter, toTransactionEditForm, validateTransactionEdit, type TransactionEditForm, type TxFilter } from '../../src/workspace/transactions-data';
 import { TransactionEditor } from '../../src/workspace/transaction-editor';
 
@@ -89,16 +90,20 @@ function TransactionScreen() {
     } finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   function changeMonth(value: string) { setError(null); setMonth(value); setPage(1); setEditor(null); setFilter('all'); }
+  const currentMonth = getCurrentMonthKey();
+  const first = monthRange(data?.page.firstTransactionMonth, currentMonth).start;
+  // Removing or moving the last item in the earliest month can advance the lower bound.
+  if (data && data.page.firstTransactionMonth !== undefined && month < first) changeMonth(first);
   if (section.blocked || section.loading) return <SectionPanel section={section} />;
   const totalPages = Math.max(data?.page.totalPages ?? 0, 1);
   const items = data?.page.items ?? [];
   const counts = filterCounts(items);
   const groups = groupByDay(items.filter(t => matchesFilter(t, filter)), localDayKey());
-  const atCurrent = shiftMonthKey(month, 1) > getCurrentMonthKey();
+  const atCurrent = month >= currentMonth;
   const openEditor = (t: Transaction) => { if (!canWrite || busy) return; setError(null); setEditor({ transaction: t, form: toTransactionEditForm(t) }); };
   return <View testID="transactions-screen" style={s.fill}><ScrollView contentContainerStyle={[s.content, { paddingBottom: dock + 88 }]} accessibilityState={{ busy: loading }}>
     <View style={s.stepper}>
-      <IconStep icon={{ android: 'chevron_left', ios: 'chevron.left' }} label="Previous transaction month" disabled={loading || busy} onPress={() => changeMonth(shiftMonthKey(month, -1))} />
+      <IconStep icon={{ android: 'chevron_left', ios: 'chevron.left' }} label="Previous transaction month" disabled={loading || busy || (data?.page.firstTransactionMonth !== undefined && month <= first)} onPress={() => changeMonth(shiftMonthKey(month, -1))} />
       <Pressable testID="transactions-month" accessibilityRole="button" accessibilityLabel={`Transaction month, ${formatMonthKey(month)}`} accessibilityHint="Choose a month" disabled={loading || busy} onPress={() => setMonthMenu(true)} style={s.monthButton}>
         <Text style={s.month}>{formatMonthKey(month)}</Text><Icon name={{ android: 'expand_more', ios: 'chevron.down' }} size={20} color={theme.color.text2} />
       </Pressable>
@@ -130,7 +135,8 @@ function TransactionScreen() {
     {canWrite ? <PressableScale continuousCorners testID="transactions-add" onPress={() => router.navigate({ pathname: '/(tabs)/assistant', params: { compose: 'log', at: String(Date.now()) } })} accessibilityRole="button" accessibilityLabel="Add transaction" layer="on-primary"
       style={[s.fabPosition, { bottom: dock + 12 }]} contentStyle={[s.fab, theme.elevation.level2]}><Icon name={{ android: 'add', ios: 'plus' }} color={theme.color.onPrimary} /><Text style={s.fabLabel}>Add</Text></PressableScale> : null}
     {undo ? <View style={[s.toast, { bottom: dock + 12 }]} accessibilityLiveRegion="polite"><Text style={s.toastText}>Moved to Recently Deleted.</Text><Action write title="Undo" disabled={!canWrite || busy} onPress={() => void mutate(undo, 'restore')} /><Action title="×" label="Dismiss undo" onPress={() => setUndo(null)} /></View> : null}
-    <Choice hidden open={monthMenu} setOpen={setMonthMenu} label="Transaction month" value={month} options={getMonthOptions(month).map(value => ({ value, label: formatMonthKey(value) }))} onChange={changeMonth} />
+    <TransactionMonthPicker open={monthMenu} selected={month} first={first} current={currentMonth}
+      onClose={() => setMonthMenu(false)} onSelect={value => { setMonthMenu(false); changeMonth(value); }} />
     {editor && canWrite ? <TransactionEditor transaction={editor.transaction} catalog={data?.catalog ?? null} form={editor.form} setForm={form => setEditor({ ...editor, form })} saving={busy} error={error} close={() => setEditor(null)} save={() => void mutate(editor.transaction, 'save')}
       onDelete={() => { const t = editor.transaction; setEditor(null); void mutate(t, 'delete'); }} /> : null}
   </View>;

@@ -1,5 +1,6 @@
 using MoneyMentor.Api.Endpoints;
 using MoneyMentor.Application.Assistant;
+using MoneyMentor.Application.AppUsers;
 using MoneyMentor.Application.Households;
 using MoneyMentor.Domain.Enums;
 
@@ -13,6 +14,11 @@ public static class AssistantEndpoints
             .MapGroup("/api/assistant")
             .RequireAuthorization()
             .WithTags("Assistant");
+
+        group.MapPost("/history/sync", SyncHistoryAsync)
+            .WithName("SyncChatHistory")
+            .Produces<ChatHistoryPage>()
+            .ProducesValidationProblem();
 
         group.MapPost("/messages", SubmitMessageAsync)
             .WithName("SubmitAssistantMessage")
@@ -28,6 +34,28 @@ public static class AssistantEndpoints
             .WithName("CreateAssistantTranscriptionSession");
 
         return group;
+    }
+
+    private static async Task<IResult> SyncHistoryAsync(ChatSyncRequest request, HttpContext context,
+        IAppUserProfileService users, IChatHistoryService history, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var identity = AppUserIdentityFactory.FromPrincipal(context.User);
+        if (identity is null) return Results.Unauthorized();
+        if (request.HouseholdId == Guid.Empty || request.Messages is null || request.Messages.Count > 40
+            || request.Messages.Any(m => m is null || m.Id == Guid.Empty || m.Role is not ("user" or "assistant")
+                || m.Text is null || m.Text.Length > (m.Role == "user" ? 4000 : 8000) || m.Text.Contains('\0')
+                || m.SentAt is < 0 or > 253402300799999
+                || (m.Role == "user" && (m.TransactionId != null || m.ContextId != null || m.Undone)))
+            || request.Messages.Select(m => m.Id).Distinct().Count() != request.Messages.Count)
+            return EndpointValidation.ValidationProblem("messages", "Supply up to 40 valid, distinct chat messages.");
+        try
+        {
+            var user = context.Features.Get<AppUserContext>() ?? await users.ResolveAsync(identity, ct);
+            return Results.Ok(await history.SyncAsync(user, request, ct));
+        }
+        catch (HouseholdNotFoundException) { return Results.NotFound(); }
+        catch (ChatMessageConflictException) { return Results.Conflict(); }
     }
 
     private static async Task<IResult> CreateTranscriptionSessionAsync(IVoiceTranscriptionSessionIssuer issuer,

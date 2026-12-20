@@ -2,7 +2,7 @@ import { ApiError } from '../api/client';
 import type { AssistantResponse, Transaction } from '../api/models';
 import type { FinanceQuestionAnswer } from '../api/workspace-models';
 
-export type AssistantMessage = { role: 'user' | 'assistant'; text: string; addedToTransactions?: true; transaction?: Transaction; undone?: true; financeAnswer?: FinanceQuestionAnswer; contextHouseholdId?: string | null };
+export type AssistantMessage = { role: 'user' | 'assistant'; text: string; addedToTransactions?: true; transaction?: Transaction; undone?: true; financeAnswer?: FinanceQuestionAnswer; syncedContextId?: string; contextHouseholdId?: string | null };
 export function initialAssistantMessages(): AssistantMessage[] {
   return [{ role: 'assistant', text: 'Tell me what you spent or received, or ask where your money went this month.' }];
 }
@@ -23,10 +23,10 @@ export function responseMessage(result: AssistantResponse, householdId?: string 
 export function financeContextFor(messages: AssistantMessage[], householdId: string | null) {
   const last = messages.at(-1);
   return last?.role === 'assistant' && last.contextHouseholdId === householdId
-    ? last.financeAnswer?.contextId ?? undefined : undefined;
+    ? last.financeAnswer?.contextId ?? last.syncedContextId : undefined;
 }
 export function looksLikeFinanceQuestion(text: string) {
-  return /\b(where|what|which|how much|spent most|total|summary|report|compare|largest|biggest|how about)\b/i.test(text)
+  return /\b(where|when|what|which|how much|spent most|total|summary|report|compare|largest|biggest|how about)\b/i.test(text)
     || /^and\s+(?:last|this|today|yesterday|in|during|on|at|using|via|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(text)
     || /^(?:aur\s+(?:pichle|pichhle|pichlay|last|is|iss|this)\s+(?:mahine|maheene|month)\b|और\s+(?:पिछले|इस)\s+महीने|(?:पिछले|इस)\s+महीने\s+का\s+क्या)/i.test(text);
 }

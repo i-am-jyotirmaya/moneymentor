@@ -307,7 +307,9 @@ export class FinanceClient {
   async transactions(month: string, page = 1, householdId?: string): Promise<TransactionPage> {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isSafeInteger(page) || page < 1) throw new ApiError('Choose a valid transaction month and page.');
     const value = await this.request<TransactionPage>(`/api/transactions?month=${encodeURIComponent(month)}&page=${page}&pageSize=30${householdId ? `&householdId=${encodeURIComponent(householdId)}` : ''}`);
-    if (!value || value.month !== month || value.page !== page || !Number.isSafeInteger(value.pageSize) || value.pageSize < 1
+    if (!value || value.month !== month || value.page !== page
+      || (value.firstTransactionMonth != null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(value.firstTransactionMonth))
+      || !Number.isSafeInteger(value.pageSize) || value.pageSize < 1
       || !Number.isSafeInteger(value.totalCount) || value.totalCount < 0 || !Number.isSafeInteger(value.totalPages) || value.totalPages < 0
       || !Array.isArray(value.items) || value.items.length > value.pageSize || !value.items.every(t => isTransaction(t) && (!householdId || t.householdId === householdId))) {
       throw new ApiError('Your transaction history could not be verified. Refresh to load the saved records.');

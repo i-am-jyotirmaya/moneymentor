@@ -85,6 +85,7 @@ public sealed record TransactionPageModel(
     int TotalPages)
 {
     public string Month { get; init; } = string.Empty;
+    public string? FirstTransactionMonth { get; init; }
 }
 
 public sealed record TransactionTrashModel(

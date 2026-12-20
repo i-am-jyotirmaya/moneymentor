@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using MoneyMentor.Application.InputParsing;
 
 namespace MoneyMentor.Application.Finance;
 
@@ -139,7 +140,8 @@ public sealed partial class FinanceQuestionParser
     public static bool IsFollowUp(string text)
     {
         var trimmed = NormalizeFollowUpText(text);
-        if (FollowUpCompareRegex().IsMatch(trimmed)) return true;
+        // Both text and voice check this before offering the turn to any write path.
+        if (TrackingDateRegex().IsMatch(trimmed) || FollowUpCompareRegex().IsMatch(trimmed)) return true;
         var match = FollowUpRegex().Match(trimmed);
         if (!match.Success) return false;
         var remainder = NormalizePeriodPhrase(match.Groups[1].Value.Trim().ToLowerInvariant());
@@ -157,6 +159,21 @@ public sealed partial class FinanceQuestionParser
         if (reference.Year is < 2 or >= 9999 || !IsFollowUp(text) || !ValidPeriod(previous.PeriodStart, previous.PeriodEnd, reference))
             return Unknown(reference);
         var normalized = NormalizeFollowUpText(text);
+        if (TrackingDateRegex().IsMatch(normalized))
+        {
+            if (previous.Kind is not (FinanceQuestionKind.TopSpendingCategory or FinanceQuestionKind.CategorySpendTotal
+                or FinanceQuestionKind.TrackingDates) || string.IsNullOrWhiteSpace(previous.ResultCategory))
+                return Unknown(reference);
+
+            // Keep the original account, merchant and category filters. A date question
+            // refers to the category shown in the answer, even if the ranking has changed.
+            var period = PeriodRegex().Match(normalized);
+            if (!period.Success) return previous with { Kind = FinanceQuestionKind.TrackingDates };
+            var range = Parse("how much did i spend " + period.Value, reference);
+            return range.Kind == FinanceQuestionKind.SpendingTotal
+                ? previous with { Kind = FinanceQuestionKind.TrackingDates, PeriodStart = range.PeriodStart, PeriodEnd = range.PeriodEnd }
+                : Unknown(reference);
+        }
         var compare = FollowUpCompareRegex().Match(normalized);
         var follow = FollowUpRegex().Match(normalized);
         var remainder = NormalizePeriodPhrase((compare.Success ? compare.Groups[1].Value : follow.Groups[1].Value).Trim().ToLowerInvariant());
@@ -194,6 +211,24 @@ public sealed partial class FinanceQuestionParser
             _ => Unknown(reference)
         };
     }
+
+    internal static bool ReferencesAnswer(string text, string category, decimal total)
+    {
+        var subject = PeriodRegex().Replace(NormalizeFollowUpText(text), " ");
+        var (amount, remaining) = HeuristicExpenseInputParser.ExtractQuotedAmount(subject);
+        if (amount is not null && amount != total) return false;
+
+        // Don't substitute the previous subject for an explicitly different one.
+        var words = ExpenseInputTextNormalizer.ToSearchText(remaining)
+            .Replace(ExpenseInputTextNormalizer.ToSearchText(category), " ", StringComparison.Ordinal);
+        return TrackingWordsRegex().Replace(words, "").Trim().Length == 0;
+    }
+
+    [GeneratedRegex(@"^when\b|\bwhen$|\bwhen\s+(?:did|was|were|is|have|exactly|(?:i|we|you)\s+(?:tracked|logged|recorded|added|entered))\b|\b(?:what|which)\s+(?:date|day)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex TrackingDateRegex();
+
+    [GeneratedRegex(@"\b(?:when|on|what|which|date|day|did|was|were|i|we|you|track|tracked|record|recorded|log|logged|add|added|enter|entered|spend|spent|pay|paid|the|a|an|my|this|that|it|these|those|them|is|of|for|expense|expenses|transaction|transactions|amount|total|please|tell|me|can|could|so|and|exactly|how|about)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex TrackingWordsRegex();
 
     private static bool IsOnlyPeriod(string phrase)
     {
@@ -275,4 +310,8 @@ public sealed partial class FinanceQuestionParser
 
 public sealed record FinanceQuestionParseResult(FinanceQuestionKind Kind, DateOnly PeriodStart, DateOnly PeriodEnd,
     string? CategoryName = null, string? Merchant = null, string? Account = null, string? Topic = null,
-    DateOnly? ComparisonPeriodStart = null, DateOnly? ComparisonPeriodEnd = null);
+    DateOnly? ComparisonPeriodStart = null, DateOnly? ComparisonPeriodEnd = null)
+{
+    // This is separate from CategoryName so "And last month?" still ranks all categories.
+    public string? ResultCategory { get; init; }
+}

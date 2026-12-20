@@ -51,6 +51,10 @@ test.each([[-100, -30], [0, 0], [80, 80]])('rubber-bands %s dp to %s dp', (dy, e
   expect(rubberBand(dy)).toBe(expected);
 });
 
+test('the month picker caps its scrollable sheet at half the screen', () => {
+  expect(sheetMaxHeight(800, 'half')).toBe(400);
+});
+
 test.each(['content', 'tall'] as const)('%s sheets are capped at 90%% of the window', snap => {
   expect(sheetMaxHeight(800, snap)).toBe(720);
 });

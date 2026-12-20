@@ -13,8 +13,10 @@ public sealed class AssistantMessageServiceTests
     private static readonly Guid HouseholdId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid UserProfileId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
-    [Fact]
-    public async Task ProcessAsync_RoutesExpenseToExpenseProcessor()
+    [Theory]
+    [InlineData("swiggy dinner 540")]
+    [InlineData("Spent 540 on dinner when I was travelling")]
+    public async Task ProcessAsync_RoutesExpenseToExpenseProcessor(string text)
     {
         var expenseProcessor = new FakeExpenseInputProcessor(
             ExpenseInputProcessResult.Saved(
@@ -24,7 +26,7 @@ public sealed class AssistantMessageServiceTests
         var service = CreateService(expenseProcessor: expenseProcessor);
 
         var result = await service.ProcessAsync(
-            CreateCommand("swiggy dinner 540"),
+            CreateCommand(text) with { FinanceContextId = Guid.NewGuid() },
             CancellationToken.None);
 
         Assert.Equal(AssistantMessageStatus.Responded, result.Status);
@@ -77,14 +79,20 @@ public sealed class AssistantMessageServiceTests
         Assert.Equal(1, financeQuestionService.AnswerCount);
     }
 
-    [Fact]
-    public async Task ProcessAsync_RoutesFollowUpBeforeExpenseCapture()
+    [Theory]
+    [InlineData("And last month?")]
+    [InlineData("When did I track the travel? That is 8,500.")]
+    [InlineData("when did i track travel 8500")]
+    [InlineData("When did I track that?")]
+    [InlineData("When was that logged?")]
+    [InlineData("On what date did I record ₹8,500 for Travel?")]
+    public async Task ProcessAsync_RoutesFollowUpBeforeExpenseCapture(string text)
     {
         var processor = new FakeExpenseInputProcessor(ExpenseInputProcessResult.Failed(["Must not capture"]));
         var questions = new FakeFinanceQuestionService();
         var id = Guid.NewGuid();
         var result = await CreateService(expenseProcessor: processor, financeQuestionService: questions)
-            .ProcessAsync(CreateCommand("And last month?") with { FinanceContextId = id }, CancellationToken.None);
+            .ProcessAsync(CreateCommand(text) with { FinanceContextId = id }, CancellationToken.None);
         Assert.Equal(FinanceInputIntent.AskFinanceQuestion, result.Intent);
         Assert.Equal(id, questions.LastRequest?.ContextId);
         Assert.Equal(0, processor.ProcessCount);

@@ -35,6 +35,17 @@ test('finance context travels only from the latest answer in the same household'
     financeContextFor([reply], 'home')).financeContextId).toBe('opaque-context');
   expect(looksLikeFinanceQuestion('And last month?')).toBe(true);
 });
+test.each(['When did I track the travel? That is 8,500.', 'When did I track that?', 'when was it logged'])(
+  'a viewer can ask %s with just the existing household context', text => {
+    expect(looksLikeFinanceQuestion(text)).toBe(true);
+    const answer = { kind: 'TopSpendingCategory' as const, question: 'Where did I spend most?', answer: 'Travel',
+      month: '2026-12', periodStart: '2026-12-01', periodEnd: '2026-12-31', currencyCode: 'INR',
+      amount: 8500, categoryName: 'Travel', categories: [], contextId: 'travel-context' };
+    const reply = responseMessage({ ...result, intent: 'AskFinanceQuestion', financeAnswer: answer }, 'home');
+    expect(buildAssistantRequest(text, 'INR', 'home', undefined, financeContextFor([reply], 'home')))
+      .toEqual({ text, inputMode: 'Text', householdId: 'home', currencyCode: 'INR', locale: 'en-IN', financeContextId: 'travel-context' });
+    expect(financeContextFor([reply], 'other')).toBeUndefined();
+  });
 test('fallback order matches web for clarification, transaction and unhandled responses', () => {
   expect(responseMessage({ ...result, status: 'NeedsClarification', transaction }).text).toBe('I need a little more detail before saving this.');
   expect(responseMessage({ ...result, transaction }).text).toBe('Tracked that expense.');
