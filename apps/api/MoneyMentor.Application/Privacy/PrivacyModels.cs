@@ -24,6 +24,7 @@ public sealed record PrivacyExportModel(
     IReadOnlyCollection<TransactionModel> Transactions,
     PrivacyOwnedRecordsModel OtherOwnedRecords)
 {
+    public object? PersonalGuidance { get; init; }
     public IReadOnlyCollection<MoneyMentor.Application.FinancialAccounts.FinancialAccountModel> FinancialAccounts { get; init; } = [];
     public IReadOnlyCollection<PrivacyTransactionRelationModel> TransactionRelations { get; init; } = [];
 }

@@ -191,6 +191,18 @@ public static class DependencyInjection
         services.AddScoped<TransactionSemanticSearch>();
         services.AddScoped<ITransactionSemanticSearch>(provider => provider.GetRequiredService<TransactionSemanticSearch>());
         services.AddHostedService<TransactionSemanticIndexWorker>();
+        services.AddDataProtection();
+        services.AddHttpClient<Guidance.IReminderPush, Guidance.ExpoPush>(client =>
+        {
+            client.BaseAddress = new Uri("https://exp.host/--/api/v2/push/");
+            client.Timeout = TimeSpan.FromSeconds(8);
+            if (configuration["Guidance:ExpoAccessToken"] is { Length: > 0 } credential)
+                client.DefaultRequestHeaders.Authorization = new("Bearer", credential);
+        });
+        services.AddHostedService<Guidance.ReminderWorker>();
+        services.AddScoped<Guidance.GuidanceStore>();
+        services.AddScoped<Guidance.PersonalGuidanceService>();
+        services.AddScoped<MoneyMentor.Application.Guidance.IGuidanceService>(p => p.GetRequiredService<Guidance.PersonalGuidanceService>());
         services.AddScoped<IPrivacyService, PostgresPrivacyService>();
         services.AddHostedService<DeletedTransactionPurgeService>();
         services.AddHostedService<CommitmentDueWorker>();

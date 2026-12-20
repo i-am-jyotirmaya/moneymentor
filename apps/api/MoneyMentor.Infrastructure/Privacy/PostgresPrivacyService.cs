@@ -310,6 +310,7 @@ internal sealed class PostgresPrivacyService(
                 pendingActions,
                 entitlementChanges))
         {
+            PersonalGuidance = await Guidance.GuidanceStore.Export(dbContext, userContext.UserProfileId, cancellationToken),
             FinancialAccounts = accountRows.Select(x => new MoneyMentor.Application.FinancialAccounts.FinancialAccountModel(
                 x.Id, x.HouseholdId, x.OwnerUserProfileId, x.Name, x.AccountType, x.Institution, x.Last4, x.CurrencyCode, x.IsActive,
                 aliases.Where(a => a.FinancialAccountId == x.Id).Select(a => a.Alias).ToArray())).ToArray(),

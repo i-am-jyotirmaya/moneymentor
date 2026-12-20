@@ -21,6 +21,7 @@ public static class EndpointRouteBuilderExtensions
         endpoints.MapAuthEndpoints();
         endpoints.MapAssistantEndpoints();
         endpoints.MapDashboardEndpoints();
+        endpoints.MapGuidanceEndpoints();
         endpoints.MapExpenseInputEndpoints();
         endpoints.MapTransactionEndpoints();
         endpoints.MapFinancialEventEndpoints();
