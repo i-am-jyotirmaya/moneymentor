@@ -1,3 +1,4 @@
+import { ForYou } from "../../src/guidance/ForYou";
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -79,6 +80,7 @@ export default function Dashboard() {
       <QuickAction testID="quick-judgments" icon={{ android: 'shield_person', ios: 'checkmark.shield' }} label="Judgments" onPress={() => go('/(tabs)/reports')} />
     </View>
 
+    {month === current && <ForYou />}
     {empty ? <Card><EmptyState icon={{ android: 'receipt_long', ios: 'list.bullet.rectangle' }} title="Nothing logged this month" body="Tell the Assistant what you spent or received, in your own words." action={{ label: 'Log a transaction', onPress: () => go('/(tabs)/assistant', { compose: 'log', at: String(Date.now()) }) }} /></Card> : null}
 
     <Card testID="dashboard-cash-flow-chart">

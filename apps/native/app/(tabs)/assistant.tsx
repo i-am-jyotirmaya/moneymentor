@@ -1,3 +1,6 @@
+import { AfterLog } from '../../src/guidance/AfterLog';
+import { guidance } from '../../src/guidance/models';
+import { deviceInfo } from '../../src/guidance/device';
 import { useOffline } from '../../src/workspace/connection';
 import { useSectionBanner } from '../../src/workspace/sections';
 import { ChatTimeline } from '../../src/workspace/chat-timeline';
@@ -82,7 +85,9 @@ function AssistantChat({ scope }: { scope: ChatScope }) {
   const dock = useDockSpace();
   // Dashboard "Add" / "Ask" (and the Transactions FAB) open this tab with the composer focused.
   // Each request carries a fresh `at`, so the input remounts focused even when the mode repeats.
-  const { compose, at } = useLocalSearchParams<{ compose?: string; at?: string }>();
+  const { compose, at, invitationId } = useLocalSearchParams<{ compose?: string; at?: string; invitationId?: string }>();
+  const [lastSaved, setLastSaved] = useState<string>();
+  const credited = useRef<string | undefined>(undefined);
   const [fillNonce, setFillNonce] = useState(0);
   const focusKey = `${compose ?? ''}:${at ?? ''}:${fillNonce}`;
   const autoFocus = !!at || fillNonce > 0;
@@ -130,7 +135,7 @@ function AssistantChat({ scope }: { scope: ChatScope }) {
     if (mode === 'Text' && selected?.canWrite === false && !looksLikeFinanceQuestion(source.trim())) {
       setError('This household is read-only for Viewers. You can still ask finance questions.'); return;
     }
-    lock.current = true; setBusy(true); setError(null);
+    lock.current = true; setBusy(true); setError(null); setLastSaved(undefined);
     const request = { ...buildAssistantRequest(source, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR',
       workspace.householdId, undefined, financeContextFor(messages, workspace.householdId)), inputMode: mode };
     append([userMessage(source)]);
@@ -138,6 +143,15 @@ function AssistantChat({ scope }: { scope: ChatScope }) {
     try {
       const result = await client.sendAssistant(request);
       if (result.transaction) workspace.retry();
+      const purchase = (result.transactions?.length ? result.transactions : [result.transaction])
+        .filter(t => t?.type === 'Expense' && (!t.kind || t.kind === 'Purchase')).at(-1);
+      if (result.status === 'Responded' && purchase && client.getSnapshot().session?.user.id === scope.userId) {
+        setLastSaved(purchase.id);
+        if (invitationId && credited.current !== invitationId) {
+          credited.current = invitationId;
+          void deviceInfo().then(device => guidance(client, 'saved', { invitationId, transactionId: purchase.id, device })).catch(() => undefined);
+        }
+      }
       if (client.getSnapshot().session?.user.id === scope.userId) append(result.transactions && result.transactions.length > 1
         ? result.transactions.map((transaction, index) => responseMessage({ ...result, status: 'Responded', transaction, assistantMessage: index === result.transactions!.length - 1 ? result.assistantMessage : null }))
         : [responseMessage(result, scope.householdId)]);
@@ -290,7 +304,10 @@ function AssistantChat({ scope }: { scope: ChatScope }) {
                     <View style={s.cardActions}>
                       <SmallButton icon={{ android: 'edit', ios: 'pencil' }} label="Edit" disabled={busy || offline} onPress={() => openEditor(message)} />
                       <SmallButton icon={{ android: 'undo', ios: 'arrow.uturn.backward' }} label="Undo" disabled={busy || offline} onPress={() => void undoLogged(message)} />
-                    </View></>}
+                    </View>
+                    {lastSaved === message.transaction.id && !text && !busy && !voiceInput && !editor && !offline && !error &&
+                      <AfterLog key={lastSaved} id={lastSaved} date={message.transaction.transactionDate} />}
+                  </>}
                 {message.text ? <Text style={s.assistantText}>{message.text}</Text> : null}
               </View> : <><Text style={s.assistantText}>{message.text}</Text>{message.financeAnswer ? <FinanceAnswerDetails answer={message.financeAnswer} /> : null}{message.undone ? <Text style={s.body}>Removed from Transactions</Text> : message.addedToTransactions ? <Text style={s.confirmText} accessibilityLiveRegion="polite">Added to Transactions</Text> : null}</>}
             </Squircle>

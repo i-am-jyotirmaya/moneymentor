@@ -1,3 +1,4 @@
+import { ReminderListener } from '../guidance/ReminderListener';
 import { WorkspaceBannerVisible } from './banner';
 import { SectionsProvider, SectionBanner, SectionPanel, useSectionBanner } from './sections';
 import { Tabs, usePathname, useRouter } from 'expo-router';
@@ -85,6 +86,7 @@ function Shell() {
   function pressDock(key: DockRoute) { if (key === 'more') setMenu(true); else navigate(key); }
   return <SafeAreaView edges={keyboardOpen ? ['top', 'left', 'right'] : ['top', 'bottom', 'left', 'right']} style={[ws.fill, { backgroundColor: shell.color.bg }]}>
     <AndroidKeyboardFrame style={ws.fill}>
+    <ReminderListener />
     <TopBar title={sectionLabel(active)}
       household={households && households.households.length > 0 ? { name: selected?.name ?? 'Select household', canWrite: !!selected?.canWrite } : null}
       onHouseholdPress={() => setHouseholdMenu(true)} householdExpanded={householdMenu}

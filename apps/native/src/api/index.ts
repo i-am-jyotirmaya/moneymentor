@@ -52,6 +52,10 @@ class NativeFinanceClient extends FinanceClient {
     }
   }
   override async logout() {
+    await Promise.race([
+      import('../guidance/device').then(m => m.unregister(this)).catch(() => undefined),
+      new Promise(resolve => setTimeout(resolve, 1500)),
+    ]);
     try { await super.logout(); }
     finally { await this.storage; }
   }

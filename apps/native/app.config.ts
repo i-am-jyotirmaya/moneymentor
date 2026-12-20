@@ -15,6 +15,7 @@ const config: ExpoConfig = {
   backgroundColor: "#F4F6FB",
   android: {
     package: "com.spndrr.app.dev",
+    googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
     softwareKeyboardLayoutMode: "resize",
     adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/adaptive-icon-monochrome.png", backgroundColor: "#0E1433" },
     // Exact path matches deliberately leave all other web pages in the browser.
@@ -26,7 +27,7 @@ const config: ExpoConfig = {
   ios: { bundleIdentifier: "com.spndrr.app.dev", associatedDomains: [`applinks:${origin.hostname}`, `webcredentials:${passkeyHost}`] },
   // Run our native overrides after the standard plugins configure the activity.
   plugins: [
-    "expo-router", "expo-secure-store", "expo-dev-client",
+    "expo-notifications", "expo-router", "expo-secure-store", "expo-dev-client",
     ["expo-sqlite", { useSQLCipher: true }],
     ["expo-audio", { microphonePermission: "Allow Spndrr to record voice messages for transcription." }],
     ["expo-local-authentication", { faceIDPermission: "Use Face ID to unlock Spndrr." }],

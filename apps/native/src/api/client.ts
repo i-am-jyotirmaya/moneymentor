@@ -105,9 +105,13 @@ export class FinanceClient {
     const connectionRevision = this.connectionRevision;
     let response: HttpResponse;
     try { response = await this.transport(request); }
-    catch { this.connectionRevision++; this.connection(true); throw new ApiError("Could not connect to Spndrr. Please try again in a moment.", 0, request.method === "GET" ? "rejected" : "unknown"); }
+    catch {
+      // Optional personalization failures must not disable the log composer.
+      if (request.path !== "/api/guidance") { this.connectionRevision++; this.connection(true); }
+      throw new ApiError("Could not connect to Spndrr. Please try again in a moment.", 0, request.method === "GET" ? "rejected" : "unknown");
+    }
     if (!response || !response.status) {
-      this.connectionRevision++; this.connection(true);
+      if (request.path !== "/api/guidance") { this.connectionRevision++; this.connection(true); }
       throw new ApiError("You're offline. Please try again.", 0, request.method === 'GET' ? 'rejected' : 'unknown');
     }
     if (connectionRevision === this.connectionRevision) this.connection(false);
