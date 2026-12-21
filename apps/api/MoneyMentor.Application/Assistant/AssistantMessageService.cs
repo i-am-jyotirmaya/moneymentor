@@ -22,14 +22,42 @@ public sealed class AssistantMessageService(
     TimeProvider? timeProvider = null,
     FinancialEventInputProcessor? financialEventInputProcessor = null,
     ILogger<AssistantMessageService>? logger = null,
-    VoiceAssistantService? voiceAssistantService = null) : IAssistantMessageService
+    VoiceAssistantService? voiceAssistantService = null,
+    IIncomeInputDraftStore? incomeDrafts = null) : IAssistantMessageService
 {
     public async Task<AssistantMessageResult> ProcessAsync(
         AssistantMessageCommand command,
         CancellationToken cancellationToken)
     {
+        var incomeRequest = new IncomeInputParseRequest(
+            command.Text.Trim(),
+            command.AuthProvider,
+            command.AuthSubject,
+            command.HouseholdId,
+            command.InputMode,
+            command.TransactionDate,
+            command.CurrencyCode,
+            command.Locale,
+            command.Email,
+            command.DisplayName);
+        // Only a standalone amount can complete an unfinished income. A different request
+        // must never supply its own number to the previous transaction.
+        if (incomeDrafts?.Get(incomeRequest) is { Amount: null })
+        {
+            if (TranscriptAmounts.IsAmountOnly(command.Text))
+                return await ProcessIncomeAsync(incomeRequest, cancellationToken);
+            incomeDrafts.Clear(incomeRequest);
+            if (command.Text.Trim().Equals("cancel", StringComparison.OrdinalIgnoreCase))
+                return new(AssistantMessageStatus.Responded, FinanceInputIntent.ClarificationResponse,
+                    "Cancelled the unfinished income.", null, null, null, []);
+        }
         if (command.InputMode == InputMode.Voice && voiceAssistantService is not null)
-            return await voiceAssistantService.ProcessAsync(command, cancellationToken);
+        {
+            var result = await voiceAssistantService.ProcessAsync(command, cancellationToken);
+            if (result.ParsedIncomeDebug is { Amount: null } draft)
+                incomeDrafts?.Save(incomeRequest, draft);
+            return result;
+        }
         // Explicit read-only follow-ups and comparisons must never reach transaction capture.
         if (FinanceQuestionParser.IsExplicitAdvancedQuestion(command.Text))
             return await AnswerFinanceAsync(command, command.Text.Trim(), cancellationToken);
@@ -182,17 +210,7 @@ public sealed class AssistantMessageService(
                 []);
         }
 
-        var incomeRequest = new IncomeInputParseRequest(
-            text,
-            command.AuthProvider,
-            command.AuthSubject,
-            command.HouseholdId,
-            command.InputMode,
-            command.TransactionDate,
-            command.CurrencyCode,
-            command.Locale,
-            command.Email,
-            command.DisplayName);
+        incomeRequest = incomeRequest with { SourceText = text };
         var hasExplicitExpensePaymentSignal = ExpenseInputKeywordSets.ExpensePaymentSignals.Any(
             ExpenseInputTextNormalizer.CreateTermSet(text).Contains);
 
@@ -201,21 +219,7 @@ public sealed class AssistantMessageService(
                 && incomeInputProcessor.HasPendingDraft(incomeRequest)))
         {
             logger?.LogInformation("Assistant message routed. CaptureRoute={CaptureRoute}", "income");
-            var incomeResult = await incomeInputProcessor.ProcessAsync(
-                incomeRequest,
-                cancellationToken);
-
-            return new AssistantMessageResult(
-                ToAssistantStatus(incomeResult.Status),
-                incomeResult.Intent,
-                incomeResult.AssistantMessage,
-                incomeResult.Transaction,
-                null,
-                null,
-                incomeResult.Errors)
-            {
-                ParsedIncomeDebug = incomeResult.ParsedDebug
-            };
+            return await ProcessIncomeAsync(incomeRequest, cancellationToken);
         }
 
         logger?.LogInformation("Assistant message routed. CaptureRoute={CaptureRoute}", "expense");
@@ -241,6 +245,25 @@ public sealed class AssistantMessageService(
             expenseResult.ParsedDebug,
             null,
             expenseResult.Errors);
+    }
+
+    private async Task<AssistantMessageResult> ProcessIncomeAsync(IncomeInputParseRequest incomeRequest, CancellationToken cancellationToken)
+    {
+        var incomeResult = await incomeInputProcessor.ProcessAsync(
+            incomeRequest,
+            cancellationToken);
+
+        return new AssistantMessageResult(
+            ToAssistantStatus(incomeResult.Status),
+            incomeResult.Intent,
+            incomeResult.AssistantMessage,
+            incomeResult.Transaction,
+            null,
+            null,
+            incomeResult.Errors)
+        {
+            ParsedIncomeDebug = incomeResult.ParsedDebug
+        };
     }
 
     private async Task<AssistantMessageResult> AnswerFinanceAsync(AssistantMessageCommand command, string text,

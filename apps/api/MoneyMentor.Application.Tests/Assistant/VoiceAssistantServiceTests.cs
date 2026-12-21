@@ -17,6 +17,77 @@ public sealed class VoiceAssistantServiceTests
     private readonly AppUserContext user = new(Guid.NewGuid(), Guid.NewGuid(), "user@example.test", "Test", "INR", "UTC", UserPlan.Premium, false, TransactionVisibility.Private)
         { CurrentDate = new(2026, 11, 30), HasCurrentPrivacyConsent = true };
 
+    [Theory]
+    [InlineData("I got my full and final settlement from my previous company.", "income", 10000)]
+    [InlineData("I received ₹1,000 from my employer.", "income", 10000)]
+    [InlineData("I got my bonus on 21 December.", "income", 21)]
+    [InlineData("I got my salary on 2026-11-30.", "income", 2026)]
+    [InlineData("My salary was credited to account ending in 1234.", "income", 1234)]
+    [InlineData("I bought 2 coffees.", "expense", 2)]
+    [InlineData("I spent six ₹50 on groceries", "expense", 50)]
+    [InlineData("I received 10k as salary", "income", 10)]
+    [InlineData("I received my salary in 2026", "income", 2026)]
+    [InlineData("I received a refund", "refund", 500)]
+    public async Task Unverified_voice_amount_never_reaches_a_write(string text, string type, int amount)
+    {
+        var events = new Events(user);
+        var jev = new Jev();
+        var result = await Service(new([new("LOG_TRANSACTION", new(Type: type, Amount: amount,
+            Description: "Full and final settlement"))]), new Accounts(user), events, jev)
+            .ProcessAsync(Command() with { Text = text }, TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.NeedsClarification, result.Status);
+        Assert.Contains("amount", result.AssistantMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(result.Transaction);
+        Assert.Empty(result.Transactions);
+        Assert.Empty(events.Saved);
+        Assert.Empty(jev.Calls);
+    }
+
+    [Fact]
+    public async Task A_provider_clarification_preserves_only_the_unpriced_income()
+    {
+        var events = new Events(user);
+        var result = await Service(new([new("CLARIFY", new())]), new Accounts(user), events, new Jev())
+            .ProcessAsync(Command() with { Text = "I got my full and final settlement from my previous company." },
+                TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.NeedsClarification, result.Status);
+        Assert.Equal("Full and final settlement", result.ParsedIncomeDebug?.Reason);
+        Assert.Null(result.ParsedIncomeDebug?.Amount);
+        Assert.Null(result.ParsedIncomeDebug?.SenderName);
+        Assert.Empty(events.Saved);
+    }
+
+    [Theory]
+    [InlineData("I got my full and final settlement of ₹10,000 from my previous company.", 10000)]
+    [InlineData("I received ten thousand rupees as salary.", 10000)]
+    [InlineData("I received 1.25 lakh in my account ending in 1234.", 125000)]
+    [InlineData("Salary 1,24,500", 124500)]
+    [InlineData("Got 10k as bonus.", 10000)]
+    public async Task Explicit_voice_amount_is_preserved(string text, int amount)
+    {
+        var events = new Events(user);
+        var result = await Service(new([new("LOG_TRANSACTION", new(Type: "income", Amount: amount,
+            Description: "Income"))]), new Accounts(user), events, new Jev())
+            .ProcessAsync(Command() with { Text = text }, TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.Responded, result.Status);
+        Assert.Equal(amount, Assert.Single(events.Saved).Amount);
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(10000)]
+    public async Task One_amount_cannot_fund_two_actions_or_allow_a_partial_write(int second)
+    {
+        var events = new Events(user);
+        var result = await Service(new([
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: 120, Description: "eggs")),
+            new("LOG_TRANSACTION", new(Type: "expense", Amount: second, Description: "milk"))
+        ]), new Accounts(user), events, new Jev()).ProcessAsync(
+            Command() with { Text = "Bought eggs for 120 and also bought milk." }, TestContext.Current.CancellationToken);
+        Assert.Equal(AssistantMessageStatus.NeedsClarification, result.Status);
+        Assert.Empty(events.Saved);
+    }
+
     [Fact]
     public async Task Multiple_transactions_use_structured_amounts_and_Jev_account_and_channel()
     {

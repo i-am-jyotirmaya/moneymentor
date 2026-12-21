@@ -19,6 +19,9 @@ internal static class IncomeInputAssistantMessages
 
     public static string BuildMissingAmountMessage(IncomeDraft draft)
     {
+        if (draft.Reason == "Full and final settlement")
+            return "How much did you receive for your full and final settlement?";
+
         if (!string.IsNullOrWhiteSpace(draft.SenderName)
             && !string.IsNullOrWhiteSpace(draft.Reason))
         {

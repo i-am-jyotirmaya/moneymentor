@@ -29,7 +29,7 @@ public sealed class HeuristicFinanceInputClassifier : IFinanceInputClassifier
             return Task.FromResult(FinanceInputIntent.CreateExpense);
         }
 
-        if (ContainsAny(terms, IncomeInputKeywordSets.IncomeSignals))
+        if (ContainsAny(terms, IncomeInputKeywordSets.IncomeSignals) || IncomeInputKeywordSets.IsSettlementIncome(terms))
         {
             return Task.FromResult(FinanceInputIntent.CreateIncome);
         }
