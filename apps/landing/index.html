@@ -4,8 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F4F6FB" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A0D18" />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#F4F6FB"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#0A0D18"
+    />
     <meta
       name="description"
       content="Tell Spndrr what you spent, ask questions about your money and see how much you kept each month."
@@ -20,6 +28,7 @@
       crossorigin
     />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./preview.css" />
     <script src="./preview.js" defer></script>
     <script src="./waitlist.js" defer></script>
   </head>
@@ -33,13 +42,115 @@
           d="M10 4c1.4 6.7 2.3 7.6 9 9-6.7 1.4-7.6 2.3-9 9-1.4-6.7-2.3-7.6-9-9 6.7-1.4 7.6-2.3 9-9ZM19 1v6m-3-3h6"
         />
       </symbol>
+      <symbol id="chevron-left" viewBox="0 0 24 24">
+        <path d="m15 5-7 7 7 7" />
+      </symbol>
+      <symbol id="chevron-right" viewBox="0 0 24 24">
+        <path d="m9 5 7 7-7 7" />
+      </symbol>
+      <symbol id="chevron-down" viewBox="0 0 24 24">
+        <path d="m5 9 7 7 7-7" />
+      </symbol>
+      <symbol id="calendar" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="16" rx="3" />
+        <path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2" />
+      </symbol>
+      <symbol id="arrow-up-left" viewBox="0 0 24 24">
+        <path d="M5 19V5h14M5 5l14 14" />
+      </symbol>
+      <symbol id="arrow-up-right" viewBox="0 0 24 24">
+        <path d="M5 19 19 5M5 5h14v14" />
+      </symbol>
+      <symbol id="arrow-down-left" viewBox="0 0 24 24">
+        <path d="M19 5 5 19m0-14v14h14" />
+      </symbol>
+      <symbol id="arrow-up" viewBox="0 0 24 24">
+        <path d="M12 20V4m-7 7 7-7 7 7" />
+      </symbol>
+      <symbol id="plus" viewBox="0 0 24 24">
+        <path d="M12 4v16M4 12h16" />
+      </symbol>
+      <symbol id="chat-icon" viewBox="0 0 24 24">
+        <path
+          d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-6 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"
+        />
+      </symbol>
+      <symbol id="transactions-icon" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M7 8h.1m3 0h7M7 12h.1m3 0h7M7 16h.1m3 0h7" />
+      </symbol>
+      <symbol id="dashboard-icon" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </symbol>
+      <symbol id="more-icon" viewBox="0 0 24 24">
+        <path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.5" />
+      </symbol>
+      <symbol id="mic" viewBox="0 0 24 24">
+        <rect x="9" y="3" width="6" height="12" rx="3" />
+        <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3" />
+      </symbol>
+      <symbol id="flag" viewBox="0 0 24 24">
+        <path d="M5 21V4c6-4 9 4 14 0v11c-5 4-8-4-14 0" />
+      </symbol>
+      <symbol id="shield" viewBox="0 0 24 24">
+        <path d="M12 3 20 6v7c0 5-8 8-8 8s-8-3-8-8V6Z" />
+        <path d="m8 12 3 3 5-6" />
+      </symbol>
+      <symbol id="category-bag" viewBox="0 0 24 24">
+        <rect x="5" y="7" width="14" height="14" rx="2" />
+        <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+      </symbol>
+      <symbol id="category-income" viewBox="0 0 24 24">
+        <rect x="3" y="6" width="18" height="12" rx="2" />
+        <circle cx="12" cy="12" r="3" />
+        <path d="M6 12h.1m11.9 0h.1" />
+      </symbol>
+      <symbol id="category-transfer" viewBox="0 0 24 24">
+        <path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4" />
+      </symbol>
+      <symbol id="reset-icon" viewBox="0 0 24 24">
+        <path d="M3 5v6h6M3 11a9 9 0 1 1 2 7" />
+      </symbol>
+      <symbol id="close-icon" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M6 18 18 6" />
+      </symbol>
+      <symbol id="edit-icon" viewBox="0 0 24 24">
+        <path d="m4 20 2-6L17 3l4 4-11 11-6 2Zm10-14 4 4" />
+      </symbol>
+      <symbol id="undo-icon" viewBox="0 0 24 24">
+        <path d="M4 8h9a7 7 0 0 1 0 14M4 8l6-6M4 8l6 6" />
+      </symbol>
+      <symbol id="check-icon" viewBox="0 0 24 24">
+        <path d="m5 12 4 4L19 6" />
+      </symbol>
+      <symbol id="people-icon" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="3" />
+        <path
+          d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1"
+        />
+      </symbol>
+      <symbol id="settings-icon" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"
+        />
+      </symbol>
     </svg>
 
     <header class="wrap">
       <a class="brand" href="#top" aria-label="Spndrr home">
-        <img src="./assets/spndrr-mark.svg" width="36" height="36" alt="" />Spndrr
+        <img
+          src="./assets/spndrr-mark.svg"
+          width="36"
+          height="36"
+          alt=""
+        />Spndrr
       </a>
       <nav aria-label="Main">
+        <a href="#preview">App preview</a>
         <a href="#features">Features</a>
         <a href="#how-it-works">How it works</a>
         <a href="#privacy">Privacy</a>
@@ -54,8 +165,8 @@
         <div class="intro">
           <h1 id="hero-title">Your money,<br /><span>in plain words.</span></h1>
           <p>
-            Say or type what you spent. Spndrr sorts it, shows where your money goes, and answers
-            your questions.
+            Say or type what you spent. Spndrr sorts it, shows where your money
+            goes, and answers your questions.
           </p>
           <div class="actions">
             <button class="button" data-waitlist aria-haspopup="dialog">
@@ -63,11 +174,626 @@
             </button>
             <a href="#preview"
               >Try the app
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6" /></svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 4v16m-6-6 6 6 6-6" />
+              </svg>
             </a>
           </div>
+          <p class="launch-note">
+            Waitlist opens soon. Explore the interactive demo today.
+          </p>
         </div>
 
+        <figure class="preview" id="preview" aria-labelledby="preview-title">
+          <figcaption>
+            <strong id="preview-title">App preview</strong>
+            <div
+              class="appearance"
+              role="group"
+              aria-label="Preview theme"
+              hidden
+            >
+              <button data-mode="light">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="4" />
+                  <path
+                    d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+                  />
+                </svg>
+                Light
+              </button>
+              <button data-mode="dark">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z" />
+                </svg>
+                Dark
+              </button>
+            </div>
+            <button
+              class="reset"
+              hidden
+              aria-label="Reset sample data"
+              title="Reset demo"
+            >
+              <svg aria-hidden="true"><use href="#reset-icon" /></svg
+              ><span>Reset</span>
+            </button>
+          </figcaption>
+          <div class="phone">
+            <div class="status-bar" aria-hidden="true">
+              <span>9:41</span>
+              <div>
+                <svg viewBox="0 0 24 24">
+                  <path d="M3 17v3m5-7v7m5-12v12m5-17v17" /></svg
+                ><svg viewBox="0 0 24 24">
+                  <path
+                    d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 3h.1"
+                  /></svg
+                ><span class="battery"></span>
+              </div>
+            </div>
+            <div class="app-heading">
+              <img
+                src="./assets/spndrr-mark.svg"
+                width="28"
+                height="28"
+                alt=""
+              />
+              <div class="app-title">
+                <h3 tabindex="-1">Assistant</h3>
+                <button
+                  class="household-switch"
+                  type="button"
+                  data-sheet="household"
+                >
+                  Demo workspace
+                  <svg aria-hidden="true"><use href="#chevron-down" /></svg
+                  ><span> · Can write</span>
+                </button>
+              </div>
+              <button
+                class="top-action"
+                data-sheet="dashboard-month"
+                aria-label="Choose dashboard month"
+                hidden
+              >
+                <svg aria-hidden="true"><use href="#calendar" /></svg>
+              </button>
+            </div>
+            <div class="screens">
+              <div id="assistant" class="app-screen" aria-label="Assistant">
+                <div
+                  class="chat-content scroll-content"
+                  tabindex="0"
+                  role="region"
+                  aria-label="Chat messages"
+                >
+                  <div class="assistant-empty">
+                    <h4>Log it, or ask about it.</h4>
+                    <p>
+                      Type what you spent or received the way you’d text a
+                      friend, or ask anything about your money.
+                    </p>
+                    <div class="suggestions">
+                      <button data-prompt="Spent 450 on groceries at More">
+                        <svg aria-hidden="true">
+                          <use href="#arrow-up-left" /></svg
+                        >Spent 450 on groceries at More
+                      </button>
+                      <button data-prompt="Got salary 1,24,500 today">
+                        <svg aria-hidden="true">
+                          <use href="#arrow-up-left" /></svg
+                        >Got salary 1,24,500 today
+                      </button>
+                      <button data-prompt="Paid 1,200 for Netflix and Spotify">
+                        <svg aria-hidden="true">
+                          <use href="#arrow-up-left" /></svg
+                        >Paid 1,200 for Netflix and Spotify
+                      </button>
+                      <span class="suggestion-label">Or ask</span>
+                      <button
+                        class="ask-example"
+                        data-prompt="Where did my money go?"
+                      >
+                        <svg aria-hidden="true"><use href="#chat-icon" /></svg
+                        >Where did my money go?
+                      </button>
+                      <button
+                        class="ask-example"
+                        data-prompt="How much on dining?"
+                      >
+                        <svg aria-hidden="true"><use href="#chat-icon" /></svg
+                        >How much on dining?
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    class="chat-timeline"
+                    role="log"
+                    aria-label="Conversation"
+                    hidden
+                  ></div>
+                </div>
+                <form class="composer">
+                  <p class="voice-note" role="status" hidden>
+                    Sample voice input · no microphone used.
+                  </p>
+                  <div class="composer-row">
+                    <textarea
+                      aria-label="Message Spndrr"
+                      placeholder="Log a spend or ask…"
+                      rows="1"
+                      maxlength="240"
+                    ></textarea>
+                    <button
+                      class="voice-button"
+                      type="button"
+                      aria-label="Try sample voice input"
+                    >
+                      <svg aria-hidden="true"><use href="#mic" /></svg>
+                    </button>
+                    <button
+                      class="send-button"
+                      type="submit"
+                      aria-label="Send message"
+                      disabled
+                    >
+                      <svg aria-hidden="true"><use href="#arrow-up" /></svg>
+                    </button>
+                  </div>
+                </form>
+              </div>
+              <div
+                id="transactions"
+                class="app-screen"
+                aria-label="Transactions"
+                hidden
+              >
+                <div
+                  class="transaction-content scroll-content"
+                  role="region"
+                  tabindex="0"
+                  aria-label="Transaction list"
+                >
+                  <div class="month-stepper">
+                    <button
+                      data-step="-1"
+                      aria-label="Previous transaction month"
+                    >
+                      <svg aria-hidden="true"><use href="#chevron-left" /></svg>
+                    </button>
+                    <button
+                      class="transaction-month"
+                      data-sheet="transaction-month"
+                    >
+                      <span>April 2026</span
+                      ><svg aria-hidden="true">
+                        <use href="#chevron-down" />
+                      </svg>
+                    </button>
+                    <button data-step="1" aria-label="Next transaction month">
+                      <svg aria-hidden="true">
+                        <use href="#chevron-right" />
+                      </svg>
+                    </button>
+                  </div>
+                  <div class="tx-totals">
+                    <div class="app-card tx-total">
+                      <span
+                        ><svg aria-hidden="true">
+                          <use href="#arrow-down-left" /></svg
+                        >Money in</span
+                      ><strong class="money-in">+₹80,000</strong>
+                    </div>
+                    <div class="app-card tx-total">
+                      <span
+                        ><svg aria-hidden="true">
+                          <use href="#arrow-up-right" /></svg
+                        >Money out</span
+                      ><strong class="money-out">−₹52,000</strong>
+                    </div>
+                  </div>
+                  <div
+                    class="filter-chips"
+                    role="group"
+                    aria-label="Filter transactions"
+                  >
+                    <button data-filter="all" aria-pressed="true">All 6</button
+                    ><button data-filter="expenses" aria-pressed="false">
+                      Expenses 5</button
+                    ><button data-filter="income" aria-pressed="false">
+                      Income 1</button
+                    ><button data-filter="transfers" aria-pressed="false">
+                      Transfers 0
+                    </button>
+                  </div>
+                  <div class="entries" aria-live="polite"></div>
+                  <div class="app-card deleted-card" hidden>
+                    <h4>Recently deleted</h4>
+                    <p>
+                      Items remain restorable in this sample until you reset.
+                    </p>
+                    <div class="deleted-entries"></div>
+                  </div>
+                </div>
+                <button class="fab" data-compose="log">
+                  <svg aria-hidden="true"><use href="#plus" /></svg>Add
+                </button>
+              </div>
+              <div
+                id="dashboard"
+                class="app-screen scroll-content"
+                role="region"
+                tabindex="0"
+                aria-label="Dashboard"
+                hidden
+              >
+                <div class="balance app-card">
+                  <div class="balance-main">
+                    <div>
+                      <span class="balance-label">April so far</span
+                      ><strong class="net-money">+₹28,000</strong
+                      ><span class="savings-delta"></span>
+                    </div>
+                    <div class="gauge">
+                      <svg viewBox="0 0 100 100" aria-hidden="true">
+                        <circle cx="50" cy="50" r="42" opacity=".22" />
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r="42"
+                          pathLength="100"
+                          stroke-dasharray="35 100"
+                          transform="rotate(-90 50 50)"
+                        /></svg
+                      ><b>35%</b><span>kept</span>
+                    </div>
+                  </div>
+                  <div class="totals">
+                    <span
+                      ><svg aria-hidden="true">
+                        <use href="#arrow-down-left" /></svg
+                      >In <b>₹80,000</b></span
+                    ><span
+                      ><svg aria-hidden="true">
+                        <use href="#arrow-up-right" /></svg
+                      >Out <b>₹52,000</b></span
+                    >
+                  </div>
+                </div>
+                <div class="quick-actions">
+                  <button data-compose="log">
+                    <span class="action-icon"
+                      ><svg aria-hidden="true"><use href="#plus" /></svg></span
+                    >Add
+                  </button>
+                  <button data-compose="ask">
+                    <span class="action-icon"
+                      ><svg aria-hidden="true">
+                        <use href="#chat-icon" /></svg></span
+                    >Ask
+                  </button>
+                  <button data-route="planning">
+                    <span class="action-icon"
+                      ><svg aria-hidden="true"><use href="#flag" /></svg></span
+                    >Goals
+                  </button>
+                  <button data-route="reports">
+                    <span class="action-icon"
+                      ><svg aria-hidden="true">
+                        <use href="#shield" /></svg></span
+                    >Judgments
+                  </button>
+                </div>
+                <div class="app-card chart-card">
+                  <div class="card-head">
+                    <div>
+                      <h4>Cash flow</h4>
+                      <p>Income vs spending</p>
+                    </div>
+                    <div
+                      class="segmented"
+                      role="group"
+                      aria-label="Cash flow period"
+                    >
+                      <button data-period="6" aria-pressed="true">6M</button
+                      ><button data-period="12" aria-pressed="false">
+                        12M
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    class="cash-chart"
+                    aria-label="Sample monthly cash flow"
+                  ></div>
+                  <p class="chart-summary" aria-live="polite"></p>
+                  <div class="legend">
+                    <span><i class="legend-income"></i>Income</span
+                    ><span><i class="legend-spend"></i>Spending</span>
+                  </div>
+                </div>
+                <div class="app-card breakdown">
+                  <div class="card-head">
+                    <div>
+                      <h4>Where it went</h4>
+                      <p>Spending by category</p>
+                    </div>
+                    <button class="text-action" data-route="transactions">
+                      All
+                    </button>
+                  </div>
+                  <div class="breakdown-body">
+                    <div class="donut" aria-hidden="true">
+                      <div><span>Spent</span><strong>₹52,000</strong></div>
+                    </div>
+                    <dl class="category-legend"></dl>
+                  </div>
+                </div>
+                <div class="app-card chart-card">
+                  <div class="card-head">
+                    <div>
+                      <h4>Savings rate</h4>
+                      <p>Share of income kept</p>
+                    </div>
+                    <strong class="last-rate">35%</strong>
+                  </div>
+                  <div class="savings-chart"></div>
+                </div>
+                <div class="app-card">
+                  <div class="card-head">
+                    <h4>Goals</h4>
+                    <button class="text-action" data-route="planning">
+                      See all
+                    </button>
+                  </div>
+                  <div class="goal-row">
+                    <span class="goal-ring">60%</span>
+                    <div>
+                      <strong>Emergency fund</strong>
+                      <p>₹60,000 of ₹1,00,000</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="app-card">
+                  <div class="card-head">
+                    <h4>Recent</h4>
+                    <button class="text-action" data-route="transactions">
+                      All transactions
+                    </button>
+                  </div>
+                  <div class="recent-entries"></div>
+                </div>
+              </div>
+              <div
+                id="planning"
+                class="app-screen scroll-content"
+                role="region"
+                tabindex="0"
+                aria-label="Planning"
+                hidden
+              >
+                <div class="app-card">
+                  <div class="card-head">
+                    <h4>All goals</h4>
+                    <p>1 active</p>
+                  </div>
+                  <div class="goal-row">
+                    <span class="goal-ring">60%</span>
+                    <div>
+                      <strong>Emergency fund</strong>
+                      <p>₹60,000 of ₹1,00,000</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="app-card">
+                  <h4>Planning</h4>
+                  <p>
+                    Goals, SIPs, premiums, and rule-based nudges in one place.
+                  </p>
+                  <div class="planning-stats">
+                    <div>
+                      <p>Active goals</p>
+                      <strong>1</strong>
+                    </div>
+                    <div>
+                      <p>Commitments</p>
+                      <strong>0</strong>
+                    </div>
+                    <div>
+                      <p>Judgments</p>
+                      <strong>0</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div
+                id="reports"
+                class="app-screen scroll-content"
+                role="region"
+                tabindex="0"
+                aria-label="Judgments"
+                hidden
+              >
+                <p>Patterns worth a closer look. Ordinary months stay quiet.</p>
+                <div class="app-card">
+                  <h4>Nothing needs your attention right now</h4>
+                  <p>
+                    The engine reviews patterns daily and stays quiet when it
+                    has nothing useful to add.
+                  </p>
+                </div>
+              </div>
+              <div
+                id="household"
+                class="app-screen scroll-content"
+                role="region"
+                tabindex="0"
+                aria-label="Household"
+                hidden
+              >
+                <div class="app-card">
+                  <h4>Demo workspace</h4>
+                  <p>Personal household · 1 member</p>
+                  <div class="goal-row">
+                    <span class="avatar">D</span>
+                    <div>
+                      <strong>Demo user</strong>
+                      <p>Owner</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div
+                id="settings"
+                class="app-screen scroll-content"
+                role="region"
+                tabindex="0"
+                aria-label="Settings"
+                hidden
+              >
+                <div class="app-card">
+                  <h4>Appearance</h4>
+                  <p>Choose how Spndrr looks.</p>
+                  <div
+                    class="segmented"
+                    role="group"
+                    aria-label="App appearance"
+                  >
+                    <button data-app-mode="light" aria-pressed="false">
+                      Light</button
+                    ><button data-app-mode="dark" aria-pressed="false">
+                      Dark
+                    </button>
+                  </div>
+                </div>
+                <div class="app-card">
+                  <h4>Currency</h4>
+                  <p>Indian Rupee (INR)</p>
+                </div>
+                <div class="app-card">
+                  <h4>Privacy and data</h4>
+                  <p>
+                    This walkthrough uses sample data. Changes are kept only
+                    while you try the demo.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div class="dock" role="group" aria-label="Preview navigation">
+              <button data-route="assistant" aria-current="page">
+                <svg aria-hidden="true"><use href="#chat-icon" /></svg>Assistant
+              </button>
+              <button data-route="transactions">
+                <svg aria-hidden="true"><use href="#transactions-icon" /></svg
+                >Transactions
+              </button>
+              <button data-route="dashboard">
+                <svg aria-hidden="true"><use href="#dashboard-icon" /></svg
+                >Dashboard
+              </button>
+              <button
+                data-sheet="more"
+                aria-haspopup="dialog"
+                aria-expanded="false"
+              >
+                <svg aria-hidden="true"><use href="#more-icon" /></svg>More
+              </button>
+            </div>
+            <div class="home-indicator" aria-hidden="true"></div>
+            <div class="sheet-layer" hidden>
+              <button
+                class="sheet-backdrop"
+                type="button"
+                tabindex="-1"
+                aria-label="Close panel"
+              ></button>
+              <section
+                class="preview-sheet"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="sheet-title"
+                tabindex="-1"
+              >
+                <div class="sheet-handle" aria-hidden="true"></div>
+                <div class="sheet-header">
+                  <h4 id="sheet-title"></h4>
+                  <button class="sheet-close" aria-label="Close panel">
+                    <svg aria-hidden="true"><use href="#close-icon" /></svg>
+                  </button>
+                </div>
+                <div class="sheet-content"></div>
+              </section>
+            </div>
+          </div>
+          <p class="demo-note">Interactive sample data · Nothing is saved.</p>
+        </figure>
+      </section>
+
+      <section class="wrap features" id="features" aria-label="Features">
+        <article>
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <rect x="9" y="2" width="6" height="13" rx="3" />
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" />
+          </svg>
+          <h2>Speak or type</h2>
+          <p>
+            Log expenses and income in your own words. Spndrr picks the
+            category.
+          </p>
+        </article>
+        <article>
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              d="M9 18H8l-5 3v-5a9 9 0 0 1-1-4.5C2 6.5 6 3 12 3s10 3.5 10 8.5S18 20 12 20a12 12 0 0 1-3-2Z"
+            />
+            <path d="M7.5 11.5h.1m4.35 0h.1m4.35 0h.1" stroke-width="2.5" />
+          </svg>
+          <h2>Ask about spending</h2>
+          <p>
+            Ask “How much did I spend on food last week?” and get an answer from
+            your records.
+          </p>
+        </article>
+        <article>
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M4 20v-6m7 6V9m7 11V5" stroke-width="3.5" />
+          </svg>
+          <h2>See what you kept</h2>
+          <p>
+            Compare income and spending, see your savings rate, and follow your
+            goals.
+          </p>
+        </article>
+      </section>
+
+      <section
+        class="wrap details"
+        id="how-it-works"
+        aria-labelledby="how-title"
+      >
+        <div>
+          <h2 id="how-title">How it works</h2>
+          <ol>
+            <li>
+              <h3>Tell Spndrr what happened</h3>
+              <p>Choose an example in the Assistant, then send the message.</p>
+            </li>
+            <li>
+              <h3>Fill in any gaps</h3>
+              <p>
+                Type “Took a cab” and send. Spndrr asks for the fare before
+                logging the trip.
+              </p>
+            </li>
+            <li>
+              <h3>Check in on your month</h3>
+              <p>
+                Ask “How much on dining?”, then open Dashboard to see what you
+                kept.
+              </p>
+            </li>
+          </ol>
+        </div>
         <figure class="example" aria-label="Example of logging an expense">
           <!-- Trace the native welcome illustration so the surrounding page can change theme. -->
           <svg class="art" aria-hidden="true" viewBox="65 0 650 520">
@@ -105,188 +831,11 @@
         </figure>
       </section>
 
-      <section class="wrap features" id="features" aria-label="Features">
-        <article>
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <rect x="9" y="2" width="6" height="13" rx="3" />
-            <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" />
-          </svg>
-          <h2>Speak or type</h2>
-          <p>Log expenses and income in your own words. Spndrr picks the category.</p>
-        </article>
-        <article>
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path
-              d="M9 18H8l-5 3v-5a9 9 0 0 1-1-4.5C2 6.5 6 3 12 3s10 3.5 10 8.5S18 20 12 20a12 12 0 0 1-3-2Z"
-            />
-            <path d="M7.5 11.5h.1m4.35 0h.1m4.35 0h.1" stroke-width="2.5" />
-          </svg>
-          <h2>Ask about spending</h2>
-          <p>Ask “How much did I spend on food last week?” and get an answer from your records.</p>
-        </article>
-        <article>
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M4 20v-6m7 6V9m7 11V5" stroke-width="3.5" />
-          </svg>
-          <h2>See what you kept</h2>
-          <p>Compare income and spending, see your savings rate, and follow your goals.</p>
-        </article>
-      </section>
-
-      <section class="wrap details" id="how-it-works" aria-labelledby="how-title">
-        <div>
-          <h2 id="how-title">How it works</h2>
-          <ol>
-            <li>
-              <h3>Tell Spndrr what happened</h3>
-              <p>Tap Add in the preview and choose “Paid ₹240 for lunch”.</p>
-            </li>
-            <li>
-              <h3>Fill in any gaps</h3>
-              <p>Try “Took a cab”. Spndrr asks for the fare before logging the trip.</p>
-            </li>
-            <li>
-              <h3>Check in on your month</h3>
-              <p>Ask how much went on food, then open Dashboard to see what you kept.</p>
-            </li>
-          </ol>
-        </div>
-        <figure class="preview" id="preview" aria-labelledby="preview-title">
-          <figcaption>
-            <strong id="preview-title">App preview</strong>
-            <div class="appearance" role="group" aria-label="Preview theme" hidden>
-              <button data-mode="light">
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="4" />
-                  <path
-                    d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
-                  />
-                </svg>
-                Light
-              </button>
-              <button data-mode="dark">
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z" />
-                </svg>
-                Dark
-              </button>
-            </div>
-          </figcaption>
-          <div class="phone">
-            <div class="app-heading">
-              <img src="./assets/spndrr-mark.svg" width="26" height="26" alt="" />
-              <h3 tabindex="-1">Dashboard</h3>
-              <button class="reset" hidden>
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M3 5v6h6M3 11a9 9 0 1 1 2 7" />
-                </svg>
-                Reset
-              </button>
-            </div>
-            <div class="screens">
-              <div id="dashboard">
-                <div class="balance">
-                  <div>
-                    <span>April so far</span>
-                    <strong>+₹28,000</strong>
-                  </div>
-                  <div class="gauge">
-                    <svg viewBox="0 0 100 100" aria-hidden="true">
-                      <circle cx="50" cy="50" r="42" opacity=".22" />
-                      <circle
-                        cx="50"
-                        cy="50"
-                        r="42"
-                        pathLength="100"
-                        stroke-dasharray="35 65"
-                        transform="rotate(-90 50 50)"
-                      />
-                    </svg>
-                    <b>35%</b> <span>kept</span>
-                  </div>
-                  <div class="totals">
-                    <span>↙ In <b>₹80,000</b></span>
-                    <span>↗ Out <b>₹52,000</b></span>
-                  </div>
-                </div>
-                <div class="quick-actions" hidden>
-                  <button data-compose="log">
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
-                    Add
-                  </button>
-                  <button data-compose="ask">
-                    <svg aria-hidden="true"><use href="#spark" /></svg>
-                    Ask
-                  </button>
-                </div>
-                <div class="breakdown">
-                  <h4>Where it went</h4>
-                  <div class="donut" aria-hidden="true"></div>
-                  <dl>
-                    <div>
-                      <dt>Housing</dt>
-                      <dd data-share="Housing">50%</dd>
-                    </div>
-                    <div>
-                      <dt>Food</dt>
-                      <dd data-share="Food">25%</dd>
-                    </div>
-                    <div>
-                      <dt>Travel</dt>
-                      <dd data-share="Travel">15%</dd>
-                    </div>
-                    <div>
-                      <dt>Other</dt>
-                      <dd data-share="Other">10%</dd>
-                    </div>
-                  </dl>
-                </div>
-              </div>
-              <div id="assistant" hidden>
-                <strong>Log it, or ask about it.</strong>
-                <p>Choose a sample message to try the assistant.</p>
-                <div class="suggestions">
-                  <button data-expense="lunch">Paid ₹240 for lunch</button>
-                  <button data-expense="cab">Took a cab</button>
-                  <button data-question="food">How much went on food?</button>
-                  <button data-question="savings">How much did I save?</button>
-                </div>
-                <div class="reply" hidden>
-                  <svg aria-hidden="true"><use href="#spark" /></svg>
-                  <p role="status"></p>
-                  <button class="fare" hidden>₹360</button>
-                  <button class="undo" hidden>Undo</button>
-                </div>
-              </div>
-              <div id="transactions" hidden>
-                <strong>April</strong>
-                <div class="entries"></div>
-              </div>
-            </div>
-            <div class="dock" role="group" aria-label="Preview screens" hidden>
-              <button aria-controls="assistant">
-                <svg aria-hidden="true"><use href="#spark" /></svg>
-                Assistant
-              </button>
-              <button aria-controls="transactions">
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21ZM9 8h6m-6 5h4" />
-                </svg>
-                Transactions
-              </button>
-              <button aria-controls="dashboard" aria-current="page">
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M10 3a9 9 0 1 0 11 11H10ZM14 2v8h8a9 9 0 0 0-8-8Z" />
-                </svg>
-                Dashboard
-              </button>
-            </div>
-          </div>
-          <p class="demo-note">Sample data only. Nothing is saved.</p>
-        </figure>
-      </section>
-
-      <section class="wrap details" id="privacy" aria-labelledby="privacy-title">
+      <section
+        class="wrap details"
+        id="privacy"
+        aria-labelledby="privacy-title"
+      >
         <div>
           <h2 id="privacy-title">Privacy and control</h2>
           <p>You choose what to share with your household.</p>
@@ -295,20 +844,23 @@
           <details>
             <summary>Who can see my spending?</summary>
             <p>
-              Keep a transaction private or share it with your household. Private records stay out
-              of your household’s shared view.
+              Keep a transaction private or share it with your household.
+              Private records stay out of your household’s shared view.
             </p>
           </details>
           <details>
             <summary>How does Spndrr calculate totals?</summary>
             <p>
-              AI helps interpret what you ask. Spndrr calculates totals directly from the
-              transactions you’ve logged.
+              AI helps interpret what you ask. Spndrr calculates totals directly
+              from the transactions you’ve logged.
             </p>
           </details>
           <details>
             <summary>Can I take my data with me?</summary>
-            <p>You can export your records, manage deleted transactions, or delete your account.</p>
+            <p>
+              You can export your records, manage deleted transactions, or
+              delete your account.
+            </p>
           </details>
         </div>
       </section>
@@ -316,7 +868,12 @@
 
     <footer class="wrap">
       <a class="brand" href="#top" aria-label="Spndrr home">
-        <img src="./assets/spndrr-mark.svg" width="28" height="28" alt="" />Spndrr
+        <img
+          src="./assets/spndrr-mark.svg"
+          width="28"
+          height="28"
+          alt=""
+        />Spndrr
       </a>
       <a href="https://github.com/i-am-jyotirmaya/moneymentor">GitHub</a>
       <button class="button compact" data-waitlist aria-haspopup="dialog">
@@ -324,16 +881,24 @@
       </button>
     </footer>
 
-    <dialog id="waitlist" aria-labelledby="waitlist-title" aria-describedby="waitlist-note">
+    <dialog
+      id="waitlist"
+      aria-labelledby="waitlist-title"
+      aria-describedby="waitlist-note"
+    >
       <form method="dialog">
         <div class="dialog-header">
           <img src="./assets/spndrr-mark.svg" alt="" width="36" height="36" />
           <button type="button" aria-label="Close waitlist" class="close">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M6 18 18 6" />
+            </svg>
           </button>
         </div>
         <h2 id="waitlist-title">Join the waitlist</h2>
-        <p id="waitlist-note">Signups open soon. This preview won’t send or save your details.</p>
+        <p id="waitlist-note">
+          Signups open soon. This preview won’t send or save your details.
+        </p>
         <label
           >Name
           <input
@@ -349,6 +914,10 @@
           >Email address
           <input type="email" name="email" autocomplete="email" required />
         </label>
+        <p class="waitlist-feedback" role="status" hidden>
+          Thanks for trying the preview. Signups open soon. Your details haven’t
+          been saved.
+        </p>
         <button class="button" type="submit">
           Join waitlist <svg aria-hidden="true"><use href="#arrow" /></svg>
         </button>
