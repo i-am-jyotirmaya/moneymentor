@@ -1,6 +1,7 @@
 import { authenticateAsync, type LocalAuthenticationResult } from "expo-local-authentication";
 import { act, type ReactElement } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import * as Reanimated from "react-native-reanimated";
 import type { SessionState } from "../src/api/client";
 import { DeviceLockProvider, useDeviceLock } from "../src/auth/device-lock";
 import { useSession } from "../src/auth/session";
@@ -9,6 +10,7 @@ import { authenticateWithScreenLock } from "../src/auth/device-credential";
 import { Button } from "../src/ui/AuthForm";
 
 jest.mock("expo-local-authentication", () => ({ authenticateAsync: jest.fn() }));
+jest.mock("react-native-worklets", () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 jest.mock("expo-screen-capture", () => ({ enableAppSwitcherProtectionAsync: jest.fn(async () => {}) }));
 jest.mock("../src/auth/session", () => ({ useSession: jest.fn() }));
 jest.mock("../src/auth/token-storage", () => ({
@@ -77,9 +79,21 @@ async function mount() {
   await act(async () => { root.render(<DeviceLockProvider><Probe /></DeviceLockProvider>); });
 }
 
+const splash = () => root.container.queryAll(({ props }) => props.testID === "startup-splash");
+
+async function mountWithAnimatedSplash() {
+  jest.mocked(Reanimated.useReducedMotion).mockReturnValue(false);
+  const timing = jest.spyOn(Reanimated, "withTiming");
+  await mount();
+  const finish = timing.mock.calls.at(-1)?.[2];
+  if (!finish) throw new Error("Missing splash animation callback");
+  return (finished = true) => act(async () => { finish(finished); });
+}
+
 beforeEach(() => {
   environment.IS_REACT_ACT_ENVIRONMENT = true;
   jest.clearAllMocks();
+  jest.spyOn(Reanimated, "useReducedMotion").mockReturnValue(true);
   root = createRoot();
   snapshot = { status: "signedOut", session: null };
   AppState.currentState = "active";
@@ -104,7 +118,9 @@ test("a saved session prompts on launch and again on return from the background"
   jest.mocked(authenticateAsync)
     .mockReturnValueOnce(new Promise(resolve => { finishPrompt = resolve; }))
     .mockResolvedValueOnce({ success: true });
-  await mount();
+  const finishSplash = await mountWithAnimatedSplash();
+  expect(authenticateAsync).not.toHaveBeenCalled();
+  await finishSplash();
   expect(authenticateAsync).toHaveBeenCalledTimes(1);
   expect(client.restore).not.toHaveBeenCalled();
   expect(observed).toHaveBeenLastCalledWith("locked");
@@ -134,11 +150,26 @@ test("canceling automatic authentication keeps the session covered", async () =>
   expect(observed).toHaveBeenLastCalledWith("locked");
 });
 
-test("signed-out launch shows the splash until the saved session is checked", async () => {
+test("a fast session check keeps the splash visible until the logo settles", async () => {
+  jest.mocked(getAccessToken).mockResolvedValueOnce(null);
+  const finishSplash = await mountWithAnimatedSplash();
+  expect(client.setDeviceLocked).toHaveBeenLastCalledWith(false);
+  expect(observed).toHaveBeenLastCalledWith("checking");
+  expect(splash()).toHaveLength(1);
+
+  await finishSplash(false);
+  expect(splash()).toHaveLength(1);
+  await finishSplash();
+  expect(splash()).toHaveLength(0);
+  expect(observed).toHaveBeenLastCalledWith("open");
+});
+
+test("reduced motion skips the animation but keeps the splash until the session is checked", async () => {
+  const timing = jest.spyOn(Reanimated, "withTiming");
   let finishCheck!: (token: null) => void;
   jest.mocked(getAccessToken).mockReturnValueOnce(new Promise(resolve => { finishCheck = resolve; }));
   await mount();
-  const splash = () => root.container.queryAll(({ props }) => props.testID === "startup-splash");
+  expect(timing).not.toHaveBeenCalled();
   expect(splash()).toHaveLength(1);
   expect(observed).toHaveBeenLastCalledWith("checking");
 
