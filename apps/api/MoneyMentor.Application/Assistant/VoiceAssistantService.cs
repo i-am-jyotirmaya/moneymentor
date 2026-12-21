@@ -53,7 +53,8 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
                 return Reply(AssistantMessageStatus.Responded, FinanceInputIntent.AskGoalAdvice,
                     active.Length == 0 ? "You have no active goals yet." : string.Join(" ", active.Select(g => $"{g.Name}: {g.RemainingAmount:0.##} remaining; " + (g.RequiredMonthlyContribution is decimal monthly ? $"{monthly:0.##} per month." : "set a target date to calculate the monthly contribution."))));
             case "CREATE_GOAL":
-                if (!ValidAmount(data.Amount) || string.IsNullOrWhiteSpace(data.Name) || data.Name.Length > 100 || data.DurationMonths is <= 0 or > 1200
+                if (!ValidAmount(data.Amount) || !TranscriptAmounts.Find(command.Text).Any(a => a.Amount == data.Amount)
+                    || string.IsNullOrWhiteSpace(data.Name) || data.Name.Length > 100 || data.DurationMonths is <= 0 or > 1200
                     || !TryDate(data.Date, out var target) || (target is not null && target < user.CurrentDate) || !ValidCurrency(data.Currency, household.CurrencyCode))
                     return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.AskGoalAdvice, "Please repeat the goal with its name, amount in your household currency, and optional deadline.");
                 await access.ResolveAsync(user, household.HouseholdId, true, ct);
@@ -61,9 +62,22 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
                     data.Amount!.Value, target ?? (data.DurationMonths is int months ? user.CurrentDate.AddMonths(months) : null), null, FinancialGoalPriority.Medium, false), ct);
                 return Reply(AssistantMessageStatus.Responded, FinanceInputIntent.AskGoalAdvice, $"Created {goal.Name} with a target of {goal.TargetAmount:0.##}.") with { Goal = goal };
             case "CLARIFY":
+                if (IncomeInputKeywordSets.IsSettlementIncome(ExpenseInputTextNormalizer.CreateTermSet(command.Text)))
+                    return await ClarifyIncomeAsync(command, data, household.CurrencyCode, user.CurrentDate, ct);
                 return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.ClarificationResponse, "Please repeat your complete request with the missing details.");
             case "UNKNOWN":
                 return Reply(AssistantMessageStatus.Unsupported, FinanceInputIntent.Unknown, "I can log transactions, answer finance questions and create savings goals.");
+        }
+
+        // Consume each mention once. Validate the complete batch before resolving accounts or saving.
+        var amounts = TranscriptAmounts.Find(command.Text).Select(a => a.Amount).ToList();
+        foreach (var action in parsed.Actions)
+        {
+            if (action.Data.Amount is decimal amount && amounts.Remove(amount)) continue;
+            if (parsed.Actions.Count == 1 && string.Equals(data.Type, "income", StringComparison.OrdinalIgnoreCase))
+                return await ClarifyIncomeAsync(command, data, household.CurrencyCode, user.CurrentDate, ct);
+            return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.ClarificationResponse,
+                "Please repeat each transaction with its amount. Nothing was saved.");
         }
 
         var intents = new List<(TransactionIntent Intent, string? PaymentMethod)>();
@@ -113,6 +127,26 @@ public sealed class VoiceAssistantService(IVoiceActionParser parser, IAppUserPro
         var message = string.Join(" ", saved.Select(t => $"Tracked {t.CurrencyCode} {t.Amount:0.##} for {t.Description}."));
         return Reply(AssistantMessageStatus.Responded, intents.All(i => i.Intent.EventKind == TransactionKind.Income) ? FinanceInputIntent.CreateIncome : FinanceInputIntent.CreateExpense, message)
             with { Transaction = saved.LastOrDefault(), Transactions = saved };
+    }
+
+    private static async Task<AssistantMessageResult> ClarifyIncomeAsync(AssistantMessageCommand command,
+        VoiceActionData data, string currency, DateOnly today, CancellationToken ct)
+    {
+        // Reconstruct a missing-amount draft locally. Never retain a guessed value or
+        // silently discard account information when the user replies with just a number.
+        if (data.Account is null && data.PaymentMethod is null && data.CounterpartyAccount is null
+            && ValidCurrency(data.Currency, currency) && TryDate(data.Date, out var date) && !(date > today))
+        {
+            var request = new IncomeInputParseRequest(command.Text, command.AuthProvider, command.AuthSubject,
+                command.HouseholdId, command.InputMode, date ?? command.TransactionDate ?? today, currency, command.Locale);
+            var income = await new HeuristicIncomeInputParser().ParseAsync(request, ct);
+            if (income.Draft is { Amount: null } draft && (draft.SenderName is not null || draft.Reason is not null))
+                return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.ClarificationResponse,
+                    $"{income.AssistantMessage} Reply with the amount or say cancel. Nothing was saved.")
+                    with { ParsedIncomeDebug = draft };
+        }
+        return Reply(AssistantMessageStatus.NeedsClarification, FinanceInputIntent.ClarificationResponse,
+            "How much did you receive? Please repeat the income with the amount. Nothing was saved.");
     }
 
     private async Task<(Guid? Id, PaymentChannel? Channel)> ResolveAccountAsync(string? alias, string? paymentMethod,

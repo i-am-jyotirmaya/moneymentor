@@ -8,10 +8,6 @@ public sealed class HeuristicExpenseInputParser : IExpenseInputParser
 {
     private static readonly CultureInfo InvariantCulture = CultureInfo.InvariantCulture;
 
-    private static readonly Regex AmountRegex = new(
-        @"(?<![\p{L}\p{N}])(?:(?<prefix>\u20b9|rs\.?|inr|rupees?|rupaye)\s*)?(?<number>\d+(?:[,\s]\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?:\s*(?<unit>k|thousand|thousands|lakh|lakhs|lac|lacs|crore|crores|cr))?(?:\s*(?<suffix>\u20b9|rs\.?|inr|rupees?|rupaye|bucks))?(?![\p{L}\p{N}])",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
     private static readonly Regex IsoDateRegex = new(
         @"(?<!\d)(?<year>\d{4})-(?<month>\d{1,2})-(?<day>\d{1,2})(?!\d)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -263,7 +259,7 @@ public sealed class HeuristicExpenseInputParser : IExpenseInputParser
 
     private static AmountMatch? ExtractAmount(string sourceText, IReadOnlyCollection<TextSpan> dateSpans)
     {
-        var matches = AmountRegex.Matches(sourceText);
+        var matches = TranscriptAmounts.AmountRegex.Matches(sourceText);
         AmountMatch? bestMatch = null;
 
         for (var index = 0; index < matches.Count; index++)
@@ -286,7 +282,7 @@ public sealed class HeuristicExpenseInputParser : IExpenseInputParser
                 continue;
             }
 
-            var amount = numericValue * GetAmountMultiplier(match.Groups["unit"].Value);
+            var amount = numericValue * TranscriptAmounts.GetAmountMultiplier(match.Groups["unit"].Value);
             if (amount <= 0 || amount > 100_000_000m)
             {
                 continue;
@@ -325,17 +321,6 @@ public sealed class HeuristicExpenseInputParser : IExpenseInputParser
 
         return beforeIndex >= 0 && (sourceText[beforeIndex] == '/' || sourceText[beforeIndex] == '-')
             || afterIndex < sourceText.Length && (sourceText[afterIndex] == '/' || sourceText[afterIndex] == '-');
-    }
-
-    private static decimal GetAmountMultiplier(string unit)
-    {
-        return unit.ToLowerInvariant() switch
-        {
-            "k" or "thousand" or "thousands" => 1_000m,
-            "lakh" or "lakhs" or "lac" or "lacs" => 100_000m,
-            "crore" or "crores" or "cr" => 10_000_000m,
-            _ => 1m
-        };
     }
 
     private static int ScoreAmountCandidate(string sourceText, Match match, bool isLastNumericMatch)
@@ -527,7 +512,7 @@ public sealed class HeuristicExpenseInputParser : IExpenseInputParser
 
     private static string? CleanMerchantCandidate(string value)
     {
-        var withoutAmount = AmountRegex.Replace(value, " ");
+        var withoutAmount = TranscriptAmounts.AmountRegex.Replace(value, " ");
         var words = TokenRegex.Matches(withoutAmount)
             .Select(match => match.Value.Trim('\'', '.', '-'))
             .Where(word => word.Length > 0)

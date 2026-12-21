@@ -22,6 +22,10 @@ internal static class IncomeInputKeywordSets
         "mujhe diye",
         "ne mujhe");
 
+    public static bool IsSettlementIncome(IReadOnlySet<string> terms) =>
+        terms.Contains("full and final settlement")
+        && (terms.Contains("got") || terms.Contains("received") || terms.Contains("credited"));
+
     public static readonly IReadOnlySet<string> SalarySignals = ExpenseInputKeywordSets.CreateKeywordSet(
         "salary", "paycheck", "pay cheque", "wages", "tankhwa", "tankha");
 

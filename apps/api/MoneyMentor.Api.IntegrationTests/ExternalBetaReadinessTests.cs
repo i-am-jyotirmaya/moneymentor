@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MoneyMentor.Domain.Enums;
+using MoneyMentor.Application.Assistant;
 using MoneyMentor.Application.Transactions;
 using MoneyMentor.Infrastructure.Email;
 using MoneyMentor.Infrastructure.Persistence;
@@ -18,6 +19,68 @@ namespace MoneyMentor.Api.IntegrationTests;
 public sealed class ExternalBetaReadinessTests(MoneyMentorApiFactory factory)
 {
     private const string Password = "BetaPassword1";
+
+    private sealed class InventedIncomeParser : IVoiceActionParser
+    {
+        public Task<VoiceActions> ParseAsync(string text, DateOnly today, string currency, CancellationToken ct) =>
+            Task.FromResult(new VoiceActions([new("LOG_TRANSACTION", new(Type: "income", Amount: 10000,
+                Description: "Full and final settlement"))]));
+    }
+
+    [Theory]
+    [InlineData("Voice", "Text")]
+    [InlineData("Voice", "Voice")]
+    [InlineData("Text", "Text")]
+    public async Task Settlement_waits_for_a_real_amount(string mode, string replyMode)
+    {
+        await using var host = factory.WithWebHostBuilder(b => b.ConfigureServices(services =>
+            services.AddSingleton<IVoiceActionParser>(new InventedIncomeParser())));
+        using var client = host.CreateClient();
+        var session = await SignupAsync(client, UniqueEmail("settlement"), "Settlement");
+        Authorize(client, session.AccessToken);
+        async Task<JsonObject> Send(string text, string inputMode)
+        {
+            var response = await client.PostAsJsonAsync("/api/assistant/messages", new { text, inputMode });
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        }
+        var question = await Send("I got my full and final settlement from my previous company.", mode);
+        Assert.Equal("NeedsClarification", question["status"]!.GetValue<string>());
+        Assert.Contains("How much", question["assistantMessage"]!.GetValue<string>());
+        Assert.Null(question["transaction"]);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonObject>("/api/transactions"))!["totalCount"]!.GetValue<int>());
+        var reply = await Send("₹12,345.50", replyMode);
+        Assert.Equal("Responded", reply["status"]!.GetValue<string>());
+        Assert.Equal(12345.50m, reply["transaction"]!["amount"]!.GetValue<decimal>());
+        Assert.Equal("Income", reply["transaction"]!["type"]!.GetValue<string>());
+        Assert.Equal("Full and final settlement", reply["transaction"]!["reason"]!.GetValue<string>());
+        Assert.Equal(1, (await client.GetFromJsonAsync<JsonObject>("/api/transactions"))!["totalCount"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("Spent 307 on groceries")]
+    public async Task A_different_request_discards_the_unpriced_settlement(string next)
+    {
+        await using var host = factory.WithWebHostBuilder(b => b.ConfigureServices(services =>
+            services.AddSingleton<IVoiceActionParser>(new InventedIncomeParser())));
+        using var client = host.CreateClient();
+        var session = await SignupAsync(client, UniqueEmail("cancel-settlement"), "Settlement");
+        Authorize(client, session.AccessToken);
+        var pending = await client.PostAsJsonAsync("/api/assistant/messages", new
+        {
+            text = "I got my full and final settlement from my previous company.", inputMode = "Voice"
+        });
+        pending.EnsureSuccessStatusCode();
+        var result = await client.PostAsJsonAsync("/api/assistant/messages", new { text = next });
+        result.EnsureSuccessStatusCode();
+        var tx = (await result.Content.ReadFromJsonAsync<JsonObject>())!["transaction"];
+        if (next == "cancel") Assert.Null(tx);
+        else Assert.Equal("Expense", tx!["type"]!.GetValue<string>());
+        var after = await client.PostAsJsonAsync("/api/assistant/messages", new { text = "10000" });
+        after.EnsureSuccessStatusCode();
+        Assert.Null((await after.Content.ReadFromJsonAsync<JsonObject>())!["transaction"]);
+    }
 
     [Fact]
     public async Task Chat_sync_is_incremental_reinstallable_and_never_replays_capture()

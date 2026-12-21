@@ -22,6 +22,12 @@ internal static class SpokenAmountParser
 
     public static (decimal Amount, int Start, int Length)? Find(string text)
     {
+        foreach (var amount in FindAll(text)) return amount;
+        return null;
+    }
+
+    public static IEnumerable<(decimal Amount, int Start, int Length)> FindAll(string text)
+    {
         foreach (Match match in PhraseRegex.Matches(text))
         {
             var words = Regex.Split(match.Groups["words"].Value.ToLowerInvariant(), @"[\s-]+")
@@ -37,6 +43,7 @@ internal static class SpokenAmountParser
                 }
                 else if (word == "hundred")
                 {
+                    if (group > 100_000_000m) break;
                     group *= 100;
                     hasScale = true;
                 }
@@ -63,11 +70,9 @@ internal static class SpokenAmountParser
             if (amount > 0 && amount <= 100_000_000m
                 && (hasScale || match.Groups["currency"].Success || onlyAmount || hasAmountContext))
             {
-                return (amount, match.Index, match.Length);
+                yield return (amount, match.Index, match.Length);
             }
         }
-
-        return null;
     }
 
     public static Match? FindConflictingCurrencyTranscript(string text)
