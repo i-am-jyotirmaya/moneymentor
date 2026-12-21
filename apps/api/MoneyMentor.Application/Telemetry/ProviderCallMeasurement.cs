@@ -87,6 +87,11 @@ public sealed class ProviderCallMeasurement : IDisposable
             MoneyMentorTelemetry.JevRequests.Add(1, tags);
             MoneyMentorTelemetry.JevRequestDuration.Record(elapsed, tags);
         }
+        else if (provider == "cartesia")
+        {
+            MoneyMentorTelemetry.SpeechRequests.Add(1, tags);
+            MoneyMentorTelemetry.SpeechRequestDuration.Record(elapsed, tags);
+        }
         else
         {
             MoneyMentorTelemetry.LlmRequests.Add(1, tags);

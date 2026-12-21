@@ -8,6 +8,7 @@ using MoneyMentor.Application.AppUsers;
 using MoneyMentor.Application.Categories;
 using MoneyMentor.Application.Commitments;
 using MoneyMentor.Application.Dashboard;
+using MoneyMentor.Application.Finance;
 using MoneyMentor.Application.Goals;
 using MoneyMentor.Application.Households;
 using MoneyMentor.Application.Judgements;
@@ -32,6 +33,8 @@ using MoneyMentor.Infrastructure.Transactions;
 using MoneyMentor.Infrastructure.Email;
 using MoneyMentor.Application.Registration;
 using MoneyMentor.Infrastructure.Aws;
+using MoneyMentor.Application.Assistant;
+using MoneyMentor.Infrastructure.Assistant;
 
 namespace MoneyMentor.Infrastructure;
 
@@ -44,6 +47,31 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddAwsIntegration(configuration);
+        services.Configure<VoiceProviderOptions>(options =>
+        {
+            configuration.GetSection("VoiceProviders").Bind(options);
+            options.CartesiaApiKey = configuration["CARTESIA_API_KEY"] ?? options.CartesiaApiKey;
+            options.OpenRouterApiKey = configuration["OPENROUTER_API_KEY"] ?? options.OpenRouterApiKey;
+            options.OpenRouterPreset = configuration["OPENROUTER_PRESET"] ?? options.OpenRouterPreset;
+            options.CartesiaLanguage = configuration["CARTESIA_LANGUAGE"] ?? options.CartesiaLanguage;
+            options.CartesiaModel = configuration["CARTESIA_MODEL"] ?? options.CartesiaModel;
+        });
+        services.AddHttpClient<IVoiceTranscriber, CartesiaVoiceTranscriber>(client =>
+        {
+            client.BaseAddress = new Uri("https://api.cartesia.ai/");
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddHttpClient<IVoiceTranscriptionSessionIssuer, CartesiaTranscriptionSessionIssuer>(client =>
+        {
+            client.BaseAddress = new Uri("https://api.cartesia.ai/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+        services.AddHttpClient<IVoiceActionParser, OpenRouterVoiceActionParser>(client =>
+        {
+            client.BaseAddress = new Uri("https://openrouter.ai/api/v1/");
+            client.Timeout = TimeSpan.FromSeconds(25);
+        });
+        services.AddScoped<VoiceAssistantService>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<RegistrationOptions>()
             .Bind(configuration.GetSection(RegistrationOptions.SectionName))
@@ -88,6 +116,7 @@ public static class DependencyInjection
         services.AddScoped<IAuthRepository, PostgresAuthRepository>();
         services.AddScoped<IAppUserProfileService, PostgresAppUserProfileService>();
         services.AddScoped<ITransactionService, PostgresTransactionService>();
+        services.AddScoped<IChatHistoryService, PostgresChatHistoryService>();
         services.AddScoped<TransactionModelMapper>();
         services.AddScoped<PostgresFinancialAccountService>();
         services.AddScoped<MoneyMentor.Application.FinancialAccounts.IFinancialAccountService>(sp => sp.GetRequiredService<PostgresFinancialAccountService>());
@@ -123,11 +152,22 @@ public static class DependencyInjection
         services.AddScoped<MemoryAdmissionService>();
         services.AddSingleton<MemoryAdmissionWakeup>();
         services.AddScoped<JevMemoryAdmissionClient>();
+        services.AddOptions<MemoryEmbeddingOptions>()
+            .Bind(configuration.GetSection(MemoryEmbeddingOptions.SectionName))
+            .Configure<IOptions<OpenAiGoalPlanningOptions>, IOptions<VoiceProviderOptions>>((options, openAi, voice) =>
+            {
+                options.ApiKey = options.IsOpenRouterTrial ? voice.Value.OpenRouterApiKey : openAi.Value.ApiKey;
+            })
+            .Validate(options => Enum.IsDefined(options.Provider)
+                && (!options.IsOpenRouterTrial || options.SyntheticDataOnly),
+                "Embeddings:OpenRouterTrial requires Embeddings:SyntheticDataOnly for an isolated synthetic test environment.")
+            .ValidateOnStart();
         services.AddHttpClient<MemoryEmbeddingClient>((provider, client) =>
         {
+            var useOpenRouter = provider.GetRequiredService<IOptions<MemoryEmbeddingOptions>>().Value.IsOpenRouterTrial;
             var llm = provider.GetRequiredService<IOptions<OpenAiGoalPlanningOptions>>().Value;
-            client.BaseAddress = new Uri("https://api.openai.com/v1/");
-            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(llm.TimeoutSeconds, 5, 120));
+            client.BaseAddress = new Uri(useOpenRouter ? "https://openrouter.ai/api/v1/" : "https://api.openai.com/v1/");
+            client.Timeout = TimeSpan.FromSeconds(useOpenRouter ? 25 : Math.Clamp(llm.TimeoutSeconds, 5, 120));
         });
         services.AddScoped<JudgmentDecisionService>();
         services.AddSingleton<JudgmentDecisionWakeup>();
@@ -148,6 +188,9 @@ public static class DependencyInjection
         services.AddHostedService<JudgmentDecisionWorker>();
         services.AddHostedService<MemoryAdmissionWorker>();
         services.AddScoped<IFinanceTransactionReader, PostgresFinanceTransactionReader>();
+        services.AddScoped<TransactionSemanticSearch>();
+        services.AddScoped<ITransactionSemanticSearch>(provider => provider.GetRequiredService<TransactionSemanticSearch>());
+        services.AddHostedService<TransactionSemanticIndexWorker>();
         services.AddScoped<IPrivacyService, PostgresPrivacyService>();
         services.AddHostedService<DeletedTransactionPurgeService>();
         services.AddHostedService<CommitmentDueWorker>();

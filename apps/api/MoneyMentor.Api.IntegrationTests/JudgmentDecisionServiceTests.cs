@@ -46,7 +46,7 @@ public sealed class JudgmentDecisionServiceTests(MoneyMentorApiFactory factory)
         var factStore = new DailyFinancialFactStore(db, factory.Clock);
         var embeddings = new MemoryEmbeddingClient(new HttpClient
             { BaseAddress = new Uri("https://api.openai.com/v1/") },
-            Options.Create(new OpenAiGoalPlanningOptions()));
+            Options.Create(new MemoryEmbeddingOptions()));
         var context = new JudgmentContextBuilder(db, factStore,
             new FinancialMemoryStore(db, embeddings, factory.Clock));
         var transport = new CountingHandler();

@@ -54,7 +54,7 @@ export type GoalPlanFeasibility = "Feasible" | "Stretch" | "NotFeasible" | "Insu
 export type GoalPlanningRunStatus = "Pending" | "Processing" | "Succeeded" | "Failed" | "Cancelled";
 export type CommitmentCadence = "Monthly" | "Quarterly" | "Annual";
 export type AssistantMessageStatus = "Responded" | "NeedsClarification" | "Unsupported" | "Failed";
-export type FinanceQuestionKind = "TopSpendingCategory" | "CategorySpendTotal" | "Unknown";
+export type FinanceQuestionKind = "TopSpendingCategory" | "CategorySpendTotal" | "SpendingTotal" | "SpendingBreakdown" | "IncomeTotal" | "SemanticSearch" | "SpendingComparison" | "LargestExpense" | "TrackingDates" | "Unknown";
 export type JudgementReportCadence = "Weekly" | "Monthly";
 export type JudgementReportScope = "Personal" | "Household";
 export type JudgementReportDirection = "Improved" | "Worsened" | "Stable" | "InsufficientData";
@@ -224,6 +224,9 @@ export type FinanceQuestionAnswer = {
   amount: number | null;
   categoryName: string | null;
   categories: CategorySpendSummary[];
+  contextId?: string | null;
+  comparison?: { periodStart: string; periodEnd: string; amount: number; difference: number; percentageChange: number | null } | null;
+  matches?: { id: string; transactionDate: string; description: string; categoryName: string | null; merchantName: string | null; amount: number }[];
 };
 
 export type AssistantMessageResponse = {
@@ -237,6 +240,8 @@ export type AssistantMessageResponse = {
     | "Unknown";
   assistantMessage: string | null;
   transaction: TransactionListItem | null;
+  transactions?: TransactionListItem[];
+  goal?: Goal | null;
   parsedDebug: ExpenseDraft | null;
   parsedIncomeDebug: IncomeDraft | null;
   financeAnswer: FinanceQuestionAnswer | null;
@@ -618,7 +623,8 @@ async function apiRequest<TResponse>(
     headers.set(name, value);
   }
 
-  if (body !== undefined) {
+  const multipart = body instanceof FormData;
+  if (body !== undefined && !multipart) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -629,7 +635,7 @@ async function apiRequest<TResponse>(
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
     credentials: "include",
   });
 
@@ -719,6 +725,7 @@ export function submitAssistantMessage(
     transactionDate?: string;
     currencyCode?: string;
     locale?: string;
+    financeContextId?: string;
   },
 ) {
   return apiRequest<AssistantMessageResponse>("/api/assistant/messages", {
@@ -726,6 +733,12 @@ export function submitAssistantMessage(
     method: "POST",
     body: input,
   });
+}
+
+export function transcribeAssistantAudio(accessToken: string, audio: Blob) {
+  const body = new FormData();
+  body.append("audio", audio, audio.type.includes("mp4") ? "recording.m4a" : "recording.webm");
+  return apiRequest<{ text: string }>("/api/assistant/transcribe", { accessToken, method: "POST", body });
 }
 
 export function listTransactions(

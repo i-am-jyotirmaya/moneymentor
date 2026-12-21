@@ -35,6 +35,7 @@ jest.mock("react-native-reanimated", () => {
     useAnimatedStyle: (read: () => unknown) => read(),
     withSpring: identity,
     withTiming: identity,
+    withSequence: (...animations: unknown[]) => animations.at(-1),
     withDelay: (_delay: number, animation: unknown) => animation,
     withRepeat: identity,
     cancelAnimation: jest.fn(),

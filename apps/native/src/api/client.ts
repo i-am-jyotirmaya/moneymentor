@@ -307,7 +307,9 @@ export class FinanceClient {
   async transactions(month: string, page = 1, householdId?: string): Promise<TransactionPage> {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isSafeInteger(page) || page < 1) throw new ApiError('Choose a valid transaction month and page.');
     const value = await this.request<TransactionPage>(`/api/transactions?month=${encodeURIComponent(month)}&page=${page}&pageSize=30${householdId ? `&householdId=${encodeURIComponent(householdId)}` : ''}`);
-    if (!value || value.month !== month || value.page !== page || !Number.isSafeInteger(value.pageSize) || value.pageSize < 1
+    if (!value || value.month !== month || value.page !== page
+      || (value.firstTransactionMonth != null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(value.firstTransactionMonth))
+      || !Number.isSafeInteger(value.pageSize) || value.pageSize < 1
       || !Number.isSafeInteger(value.totalCount) || value.totalCount < 0 || !Number.isSafeInteger(value.totalPages) || value.totalPages < 0
       || !Array.isArray(value.items) || value.items.length > value.pageSize || !value.items.every(t => isTransaction(t) && (!householdId || t.householdId === householdId))) {
       throw new ApiError('Your transaction history could not be verified. Refresh to load the saved records.');
@@ -352,16 +354,24 @@ export class FinanceClient {
       || value.transactionDate.slice(0, 10) !== intent.date) throw new ApiError('The financial event response could not be verified. Check the saved event before another change.', 0, 'unknown');
     return value;
   }
-  async sendAssistant(input: { text: string; inputMode: 'Text' | 'Voice'; householdId?: string; transactionDate?: string; currencyCode?: string; locale?: string }): Promise<AssistantResponse> {
+  async sendAssistant(input: { text: string; inputMode: 'Text' | 'Voice'; householdId?: string; transactionDate?: string; currencyCode?: string; locale?: string; financeContextId?: string }): Promise<AssistantResponse> {
     if (!input.text.trim() || input.text.length > 4000) throw new ApiError("Enter a message of up to 4000 characters.");
     const value = await this.request<AssistantResponse>("/api/assistant/messages", "POST", input);
     if (!value || !["Responded", "NeedsClarification", "Unsupported", "Failed"].includes(value.status)
       || (value.assistantMessage !== null && typeof value.assistantMessage !== 'string')
       || !Array.isArray(value.errors) || !value.errors.every(error => typeof error === 'string')
-      || (value.transaction !== null && !isTransaction(value.transaction))) {
+      || (value.transaction !== null && !isTransaction(value.transaction))
+      || (value.transactions !== undefined && (!Array.isArray(value.transactions) || !value.transactions.every(isTransaction)))) {
       throw new ApiError("The assistant response could not be verified. Check recent transactions before sending again.", 0, "unknown");
     }
     return value;
+  }
+  async createTranscriptionSession(): Promise<{ token: string; version: string }> {
+    const session = await this.request<{ token: string; version: string }>(
+      '/api/assistant/transcription-session', 'POST',
+    );
+    if (!session?.token || !session.version) throw new ApiError('Could not start live transcription.');
+    return session;
   }
   async createAccount(name: string, accountType: FinancialAccount["accountType"]) {
     const account = await this.request<FinancialAccount>("/api/financial-accounts", "POST", {

@@ -305,6 +305,26 @@ The shell uses a 28dp decorative Slice mark, a left-aligned title, and the house
 switcher. Assistant, Transactions and Dashboard are direct tabs; More opens a sheet
 with Reports, Planning, Household, Settings and Sign out. A blue pill covers the
 active tab’s icon and label. Visited tabs retain their state and use a fade transition.
+
+Assistant chats sync privately through `POST /api/assistant/history/sync`. The client
+caches messages and pending uploads in SQLCipher with a device-only SecureStore key.
+Rebuild the development client after enabling the expo-sqlite plugin. Each signed-in
+user has a separate history for each authorized household. Existing local messages
+upload when the original installation opens that chat online. A clean installation
+downloads saved messages after sign-in. Unsent input and audio are excluded.
+The app syncs after changes, on focus, foregrounding and reconnect, and once a minute
+while the conversation is visible. The server stores message text, dates, IDs and
+references, and returns accessible transaction cards from current records. Charts
+remain local. Sync never submits a message to the transaction processor. The account's
+privacy export and deletion include server chats. Signing out hides the local cache.
+
+Transactions shows months from the earliest visible, non-deleted transaction through
+the current month, including quiet months. Use the year heading to jump across years.
+The sheet scrolls at half screen height.
+
+The timeline loads 40 messages at a time. It groups by local send date, and dragging
+left reveals the local times. Displaying a saved answer does not renew its server-side
+finance context or repeat a transaction.
 The tab bar hides when the IME is visible, and form fields scroll clear of the keyboard.
 
 Assistant confirms persisted transactions, Planning announces successful goal creation,

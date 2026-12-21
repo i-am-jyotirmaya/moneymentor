@@ -5,7 +5,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { Transaction } from '../../src/api/models';
 import { useSession } from '../../src/auth/session';
-import { formatDate, formatMoney, formatMonthKey, getCurrentMonthKey, getMonthOptions, shiftMonthKey } from '../../src/lib/format';
+import { formatDate, formatMoney, formatMonthKey, getCurrentMonthKey, shiftMonthKey } from '../../src/lib/format';
 import { Money } from '../../src/ui/Money';
 import { Card, EmptyState, FilterChips, Icon, PressableScale, TxRow, useThemedStyles, type IconName } from '../../src/ui';
 import { useTheme, type ThemeValue } from '../../src/ui/ThemeProvider';
@@ -13,7 +13,8 @@ import { useDockSpace } from '../../src/workspace/dock';
 import { fetchMonthly } from '../../src/workspace/monthly-trend';
 import { useWorkspace } from '../../src/workspace/context';
 import { Action, ErrorNotice, Loading } from '../../src/workspace/ui';
-import { Choice } from '../../src/workspace/choice';
+import { TransactionMonthPicker } from '../../src/workspace/transaction-month-picker';
+import { monthRange } from '../../src/workspace/transaction-months';
 import { buildTransactionPatch, filterCounts, groupByDay, matchesFilter, toTransactionEditForm, validateTransactionEdit, type TransactionEditForm, type TxFilter } from '../../src/workspace/transactions-data';
 import { TransactionEditor } from '../../src/workspace/transaction-editor';
 
@@ -89,16 +90,20 @@ function TransactionScreen() {
     } finally { lock.current = false; if (alive.current) setBusy(false); }
   }
   function changeMonth(value: string) { setError(null); setMonth(value); setPage(1); setEditor(null); setFilter('all'); }
+  const currentMonth = getCurrentMonthKey();
+  const first = monthRange(data?.page.firstTransactionMonth, currentMonth).start;
+  // Removing or moving the last item in the earliest month can advance the lower bound.
+  if (data && data.page.firstTransactionMonth !== undefined && month < first) changeMonth(first);
   if (section.blocked || section.loading) return <SectionPanel section={section} />;
   const totalPages = Math.max(data?.page.totalPages ?? 0, 1);
   const items = data?.page.items ?? [];
   const counts = filterCounts(items);
   const groups = groupByDay(items.filter(t => matchesFilter(t, filter)), localDayKey());
-  const atCurrent = shiftMonthKey(month, 1) > getCurrentMonthKey();
+  const atCurrent = month >= currentMonth;
   const openEditor = (t: Transaction) => { if (!canWrite || busy) return; setError(null); setEditor({ transaction: t, form: toTransactionEditForm(t) }); };
   return <View testID="transactions-screen" style={s.fill}><ScrollView contentContainerStyle={[s.content, { paddingBottom: dock + 88 }]} accessibilityState={{ busy: loading }}>
     <View style={s.stepper}>
-      <IconStep icon={{ android: 'chevron_left', ios: 'chevron.left' }} label="Previous transaction month" disabled={loading || busy} onPress={() => changeMonth(shiftMonthKey(month, -1))} />
+      <IconStep icon={{ android: 'chevron_left', ios: 'chevron.left' }} label="Previous transaction month" disabled={loading || busy || (data?.page.firstTransactionMonth !== undefined && month <= first)} onPress={() => changeMonth(shiftMonthKey(month, -1))} />
       <Pressable testID="transactions-month" accessibilityRole="button" accessibilityLabel={`Transaction month, ${formatMonthKey(month)}`} accessibilityHint="Choose a month" disabled={loading || busy} onPress={() => setMonthMenu(true)} style={s.monthButton}>
         <Text style={s.month}>{formatMonthKey(month)}</Text><Icon name={{ android: 'expand_more', ios: 'chevron.down' }} size={20} color={theme.color.text2} />
       </Pressable>
@@ -127,10 +132,11 @@ function TransactionScreen() {
       {data.trash.map(t => <View key={t.id} style={s.trashRow}><View style={{ flex: 1 }}><Text style={s.trashName}>{t.reason ?? t.description ?? t.categoryName ?? 'Transaction'}</Text><Text style={s.tileLabel}>{formatMoney(t.amount, t.currencyCode)} · purge {t.purgeAfter ? formatDate(t.purgeAfter) : 'in 30 days'}</Text></View><Action write title="Restore" disabled={!canWrite || busy} onPress={() => void mutate(t, 'restore')} /></View>)}
     </Card> : null}
   </ScrollView>
-    {canWrite ? <PressableScale testID="transactions-add" onPress={() => router.navigate({ pathname: '/(tabs)/assistant', params: { compose: 'log', at: String(Date.now()) } })} accessibilityRole="button" accessibilityLabel="Add transaction" layer="on-primary"
-      style={[s.fab, { bottom: dock + 12 }, theme.elevation.level2]}><Icon name={{ android: 'add', ios: 'plus' }} color={theme.color.onPrimary} /><Text style={s.fabLabel}>Add</Text></PressableScale> : null}
+    {canWrite ? <PressableScale continuousCorners testID="transactions-add" onPress={() => router.navigate({ pathname: '/(tabs)/assistant', params: { compose: 'log', at: String(Date.now()) } })} accessibilityRole="button" accessibilityLabel="Add transaction" layer="on-primary"
+      style={[s.fabPosition, { bottom: dock + 12 }]} contentStyle={[s.fab, theme.elevation.level2]}><Icon name={{ android: 'add', ios: 'plus' }} color={theme.color.onPrimary} /><Text style={s.fabLabel}>Add</Text></PressableScale> : null}
     {undo ? <View style={[s.toast, { bottom: dock + 12 }]} accessibilityLiveRegion="polite"><Text style={s.toastText}>Moved to Recently Deleted.</Text><Action write title="Undo" disabled={!canWrite || busy} onPress={() => void mutate(undo, 'restore')} /><Action title="×" label="Dismiss undo" onPress={() => setUndo(null)} /></View> : null}
-    <Choice hidden open={monthMenu} setOpen={setMonthMenu} label="Transaction month" value={month} options={getMonthOptions(month).map(value => ({ value, label: formatMonthKey(value) }))} onChange={changeMonth} />
+    <TransactionMonthPicker open={monthMenu} selected={month} first={first} current={currentMonth}
+      onClose={() => setMonthMenu(false)} onSelect={value => { setMonthMenu(false); changeMonth(value); }} />
     {editor && canWrite ? <TransactionEditor transaction={editor.transaction} catalog={data?.catalog ?? null} form={editor.form} setForm={form => setEditor({ ...editor, form })} saving={busy} error={error} close={() => setEditor(null)} save={() => void mutate(editor.transaction, 'save')}
       onDelete={() => { const t = editor.transaction; setEditor(null); void mutate(t, 'delete'); }} /> : null}
   </View>;
@@ -151,7 +157,7 @@ const makeStyles = (t: ThemeValue) => ({
   monthButton: { minHeight: 48, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, paddingHorizontal: 8, flexShrink: 1 },
   month: { ...t.type.title, color: t.color.text, flexShrink: 1 },
   tiles: { flexDirection: 'row' as const, gap: 12, flexWrap: 'wrap' as const },
-  tile: { flex: 1, minWidth: 140, gap: 6 },
+  tile: { flex: 1, minWidth: 140, gap: 6, borderRadius: t.radius.l },
   tileHead: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 6 },
   tileLabel: { ...t.type.caption, color: t.color.text2 },
   group: { gap: 2 },
@@ -160,7 +166,8 @@ const makeStyles = (t: ThemeValue) => ({
   pager: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const },
   trashRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
   trashName: { ...t.type.label, color: t.color.text },
-  fab: { position: 'absolute' as const, right: t.layout.gutter, height: 56, paddingHorizontal: 20, borderRadius: t.radius.l, backgroundColor: t.color.primary, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
+  fabPosition: { position: 'absolute' as const, right: t.layout.gutter },
+  fab: { minHeight: 56, paddingHorizontal: 20, borderRadius: t.radius.m, backgroundColor: t.color.primary, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 },
   fabLabel: { ...t.type.label, color: t.color.onPrimary },
   toast: { position: 'absolute' as const, left: t.layout.gutter, right: t.layout.gutter, minHeight: 56, borderRadius: t.radius.m, backgroundColor: t.color.text, flexDirection: 'row' as const, alignItems: 'center' as const, paddingLeft: 16, gap: 4 },
   toastText: { ...t.type.label, color: t.color.bg, flex: 1 },

@@ -43,6 +43,14 @@ class NativeFinanceClient extends FinanceClient {
     try { return await super.refresh(); }
     finally { await this.storage; }
   }
+  override async deleteAccount(input: Parameters<FinanceClient["deleteAccount"]>[0]) {
+    const userId = this.getSnapshot().session?.user.id;
+    await super.deleteAccount(input);
+    if (userId) {
+      const { deleteUserHistory } = await import("../workspace/chat-history");
+      await deleteUserHistory(userId);
+    }
+  }
   override async logout() {
     try { await super.logout(); }
     finally { await this.storage; }

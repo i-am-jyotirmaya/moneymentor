@@ -35,7 +35,11 @@ async function waitForDevicePromptToClose() {
 export function DeviceLockProvider({ children }: { children: ReactNode }) {
   const { client } = useSession();
   const { color } = useTheme();
-  const [state, setState] = useState<LockState>("checking");
+  const [lockState, setState] = useState<LockState>("checking");
+  const [splashFinished, setSplashFinished] = useState(false);
+  const finishSplash = useCallback(() => setSplashFinished(true), []);
+  // Check storage in parallel, but keep navigation and the unlock prompt behind the splash.
+  const state = splashFinished ? lockState : "checking";
   const [active, setActive] = useState(isAppActive);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -199,7 +203,7 @@ export function DeviceLockProvider({ children }: { children: ReactNode }) {
       accessibilityElementsHidden={covered} importantForAccessibility={covered ? "no-hide-descendants" : "auto"}>
       {children}
     </View>
-    {state === "checking" ? <StartupSplash /> : covered && <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor: color.bg, justifyContent: "center", alignItems: "center", padding: 24 }]}>
+    {state === "checking" ? <StartupSplash onFinish={finishSplash} /> : covered && <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor: color.bg, justifyContent: "center", alignItems: "center", padding: 24 }]}>
       {state === "consent" && <View style={{ gap: 16, width: "100%", maxWidth: 440 }}>
         <Text variant="headline" accessibilityRole="header">{offerBiometrics ? "Use Face ID or fingerprint?" : "Secure Spndrr with your screen lock?"}</Text>
         <Text tone="text2">{offerBiometrics

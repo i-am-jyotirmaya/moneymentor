@@ -93,42 +93,31 @@ export async function seedAuthSession(page: Page) {
   await page.addInitScript(() => undefined);
 }
 
-export async function seedVoiceRecognition(page: Page) {
+export async function seedAudioRecording(page: Page) {
   await page.addInitScript(() => {
-    const status = { active: false, stops: 0, aborts: 0 };
+    const status = { active: false, stops: 0 };
     Object.assign(window, { __speechStatus: status });
-    class FakeSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = "en-IN";
-      onend: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null = null;
-
+    Object.defineProperty(navigator, "mediaDevices", { value: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop() { status.active = false; } }] }),
+    } });
+    class FakeMediaRecorder {
+      static isTypeSupported() { return true; }
+      mimeType = "audio/webm";
+      state = "inactive";
+      onstop: (() => void) | null = null;
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
       start() {
         status.active = true;
-        window.setTimeout(() => {
-          this.onresult?.({ results: [[{ transcript: "swiggy dinner 540" }]] });
-        }, 1200);
+        this.state = "recording";
       }
-
       stop() {
-        status.active = false;
         status.stops++;
-        this.onend?.();
-      }
-
-      abort() {
-        status.active = false;
-        status.aborts++;
-        this.onend?.();
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["mock clip"], { type: this.mimeType }) });
+        this.onstop?.();
       }
     }
-
-    Object.assign(window, {
-      SpeechRecognition: FakeSpeechRecognition,
-      webkitSpeechRecognition: FakeSpeechRecognition,
-    });
+    Object.assign(window, { MediaRecorder: FakeMediaRecorder });
   });
 }
 
@@ -421,6 +410,10 @@ export async function mockBackend(page: Page) {
       return;
     }
 
+    if (url.pathname === "/api/assistant/transcribe" && method === "POST") {
+      await json(route, { text: "swiggy dinner 540" });
+      return;
+    }
     if (url.pathname === "/api/assistant/messages" && method === "POST") {
       const body = route.request().postDataJSON() as { text: string };
       if (/joe sent me 300/i.test(body.text)) {

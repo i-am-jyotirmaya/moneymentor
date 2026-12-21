@@ -46,11 +46,11 @@ export function AuthPrimary({
   const { color, radius } = useTheme();
   const foreground = light ? authHero.actionText : color.onPrimary;
   return (
-    <PressableScale testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    <PressableScale continuousCorners testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
       accessibilityState={{ busy: loading, disabled: loading }} disabled={loading} layer={light ? "primary" : "on-primary"}
       pressedBackground={light ? undefined : color.primaryPressed}
       contentStyle={[styles.primary, {
-        borderRadius: radius.l,
+        borderRadius: radius.m,
         backgroundColor: light ? authHero.actionFill : color.primary,
         backgroundImage: light ? authHero.actionGradient : undefined,
       }]}>

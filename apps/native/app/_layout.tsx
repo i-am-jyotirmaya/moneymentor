@@ -17,6 +17,8 @@ import { DOCK_SPACE } from "../src/workspace/dock";
 import { colors } from "../src/ui/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// Hand off directly to the animated mark instead of fading a static copy over it.
+SplashScreen.setOptions({ duration: 0 });
 
 function Navigation() {
   const { status } = useSession();

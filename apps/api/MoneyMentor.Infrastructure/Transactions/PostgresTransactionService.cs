@@ -69,14 +69,14 @@ internal sealed class PostgresTransactionService(
         var pageSize = Math.Clamp(query.PageSize, 1, MaxPageSize);
         var periodStart = new DateOnly(query.Month.Year, query.Month.Month, 1);
         var periodEnd = periodStart.AddMonths(1);
-        var visibleTransactions = dbContext.Transactions
+        var visibleHistory = dbContext.Transactions
             .AsNoTracking()
             .Where(transaction => transaction.HouseholdId == householdAccess.HouseholdId
                 && transaction.DeletedAt == null
-                && transaction.TransactionDate >= periodStart
-                && transaction.TransactionDate < periodEnd
                 && (transaction.UserProfileId == userContext.UserProfileId
                     || transaction.Visibility == TransactionVisibility.Household));
+        var firstDate = await visibleHistory.MinAsync(t => (DateOnly?)t.TransactionDate, cancellationToken);
+        var visibleTransactions = visibleHistory.Where(t => t.TransactionDate >= periodStart && t.TransactionDate < periodEnd);
         var totalCount = await visibleTransactions.CountAsync(cancellationToken);
         var skip = (long)(page - 1) * pageSize;
         List<Transaction> transactions;
@@ -107,7 +107,8 @@ internal sealed class PostgresTransactionService(
             totalCount,
             (int)Math.Ceiling(totalCount / (double)pageSize))
         {
-            Month = $"{periodStart:yyyy-MM}"
+            Month = $"{periodStart:yyyy-MM}",
+            FirstTransactionMonth = firstDate?.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)
         };
     }
 

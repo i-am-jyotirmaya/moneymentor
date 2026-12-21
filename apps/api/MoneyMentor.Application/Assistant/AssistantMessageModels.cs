@@ -24,7 +24,8 @@ public sealed record AssistantMessageCommand(
     string? CurrencyCode,
     string? Locale,
     string? Email,
-    string? DisplayName);
+    string? DisplayName,
+    Guid? FinanceContextId = null);
 
 public sealed record AssistantMessageResult(
     AssistantMessageStatus Status,
@@ -36,6 +37,7 @@ public sealed record AssistantMessageResult(
     IReadOnlyCollection<string> Errors)
 {
     public IncomeDraft? ParsedIncomeDebug { get; init; }
+    public IReadOnlyCollection<TransactionModel> Transactions { get; init; } = [];
 
     public GoalModel? Goal { get; init; }
 

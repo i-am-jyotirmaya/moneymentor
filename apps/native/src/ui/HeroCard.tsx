@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { withAlpha } from './color';
 import { CountUp } from './CountUp';
 import { Icon, type IconName } from './Icon';
+import { Squircle } from './Squircle';
 import { Text } from './Text';
 import { useTheme } from './ThemeProvider';
 
@@ -32,7 +33,7 @@ export function HeroCard({ label, value, delta, pills = [], gauge, a11ySummary, 
   }}>{gauge}</View>;
 
   return (
-    <View testID={testID} accessible accessibilityRole="summary" accessibilityLabel={a11ySummary}
+    <Squircle testID={testID} accessible accessibilityRole="summary" accessibilityLabel={a11ySummary}
       style={[elevation.hero, { borderRadius: radius.xl, backgroundColor: hero.colors[1],
         backgroundImage: heroBackground(hero.colors, hero.locations, hero.angle, heroGlow.color),
         padding: layout.cardPad, gap: space.s4, justifyContent: 'center' }]}>
@@ -69,6 +70,6 @@ export function HeroCard({ label, value, delta, pills = [], gauge, a11ySummary, 
           {stacked && gaugeView}
         </View>
       )}
-    </View>
+    </Squircle>
   );
 }

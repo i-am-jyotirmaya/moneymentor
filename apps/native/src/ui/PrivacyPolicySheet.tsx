@@ -14,6 +14,7 @@ const content = [
   ["p", "This plain-language beta policy is a product draft and must receive legal review before general availability."],
   ["Heading", "What we store"],
   ["p", "We store your account profile, settings, household memberships and invitations, assistant messages, and the financial records you choose to capture."],
+  ["p", "Voice input (POC): recordings are sent to Cartesia, transcripts to OpenRouter, and account phrases with configured account names and aliases to Jev for matching. Spndrr does not persist uploaded audio. You can type instead."],
   ["Heading", "How we use it"],
   ["p", "We use your data to run Spndrr, calculate reports deterministically, deliver invitations, secure sessions, diagnose reliability problems, and improve the beta. We do not use AI-generated values as the source of truth for financial totals."],
   ["Heading", "Households and visibility"],

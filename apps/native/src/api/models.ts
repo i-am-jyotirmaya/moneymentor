@@ -1,3 +1,5 @@
+import type { FinanceQuestionAnswer } from './workspace-models';
+
 // Lifted from PR #36 (packages/finance-core/src/models.ts).
 /** Wire names mirror the existing .NET contracts; no presentation or platform imports. */
 export type EventKind = "Purchase" | "Income" | "Refund" | "Transfer" | "CreditCardPayment" | "Reversal" | "Cashback" | "Fee" | "Interest" | "CashWithdrawal" | "Investment";
@@ -36,7 +38,7 @@ export type Transaction = {
   confidence: number; visibility: Visibility; createdAt: string; updatedAt: string;
   updatedByDisplayName?: string | null; purgeAfter?: string | null; deletedAt?: string | null; financialImpact?: { spending: number; income: number; investment: number; rewards: number };
 };
-export type TransactionPage = { items: Transaction[]; page: number; pageSize: number; totalCount: number; totalPages: number; month: string };
+export type TransactionPage = { firstTransactionMonth?: string | null; items: Transaction[]; page: number; pageSize: number; totalCount: number; totalPages: number; month: string };
 export type TransactionIntent = {
   eventKind: EventKind; amount: number; date: string;
   accountId: string; categoryId: string; householdId: string;
@@ -51,6 +53,8 @@ export type FinancialEventIntent = Omit<TransactionIntent, 'categoryId'> & {
 export type AssistantResponse = {
   status: "Responded" | "NeedsClarification" | "Unsupported" | "Failed";
   intent: string; assistantMessage: string | null; transaction: Transaction | null; errors: string[];
+  transactions?: Transaction[];
+  financeAnswer?: FinanceQuestionAnswer | null;
 };
 export type TransactionPatch = Partial<{
   amount: number; kind: EventKind; categoryId: string; accountId: string; counterpartyAccountId: string; clearAccount: boolean; clearCounterpartyAccount: boolean; senderName: string; reason: string; description: string; merchantName: string;

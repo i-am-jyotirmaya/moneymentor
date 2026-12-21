@@ -18,7 +18,7 @@ import { Text } from './Text';
 import type { ThemeValue } from './ThemeProvider';
 import { useThemedStyles } from './useThemedStyles';
 
-type SheetSnap = 'content' | 'tall';
+type SheetSnap = 'content' | 'tall' | 'half';
 
 export const SheetHeadingContext = createContext(false);
 
@@ -44,8 +44,8 @@ export function rubberBand(dy: number) {
   return dy < 0 ? dy * 0.3 : dy;
 }
 
-export function sheetMaxHeight(windowHeight: number, _snap: SheetSnap = 'content') {
-  return windowHeight * 0.9;
+export function sheetMaxHeight(windowHeight: number, snap: SheetSnap = 'content') {
+  return windowHeight * (snap === 'half' ? 0.5 : 0.9);
 }
 
 const sheetSpring = { ...spring.sheet, overshootClamping: true };

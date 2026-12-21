@@ -101,6 +101,52 @@ docker build -f apps/web/Dockerfile -t spndrr-web:YOUR_RELEASE --build-arg NEXT_
 
 Frontend `NEXT_PUBLIC_*` values are compiled into browser assets. Changing a running container's environment cannot change them; rebuild the web image. Alternatively transfer the same immutable images from a build host/registry, keeping architecture and release tags consistent. Registry publication and CI deployment are not automated here.
 
+## Prepare the native live voice release
+
+The main-branch workflow builds the API image for ARM64, pushes the commit-SHA tag
+to ECR in `ap-south-1`, and runs the deployment through Systems Manager. A POC
+branch push can validate the build. A push to `main` that changes API inputs
+triggers production deployment, so stage the EC2 environment before merging.
+
+- On the existing host, set `CARTESIA_API_KEY`, `OPENROUTER_API_KEY`, and
+  `OPENROUTER_PRESET=spndrr-voice` in the private `/opt/spndrr/.env`. Set
+  `JEV_API_KEY` for voice account resolution. Preserve existing production
+  database and JWT settings. The API's development-only `.env.local` is for
+  local testing. The standalone EC2 script passes `/opt/spndrr/.env` directly
+  to Docker. The Compose templates map the same variables.
+- Check the preset's action schema against the [voice POC contract](../../docs/voice-pipeline-poc.md)
+  and confirm the configured model and provider may handle production transcripts.
+  Use synthetic inputs only with the Nemotron Lightning free route.
+- Record the currently deployed image tag or digest before rollout. The existing
+  deploy script runs migrations before stopping the old API. This voice change
+  adds no migration. For an application rollback, redeploy the recorded working
+  image using the existing script.
+- After rollout, check `GET /health/ready`. An unauthenticated
+  `POST /api/assistant/transcription-session` should return HTTP 401. With a staff
+  test account, verify that a synthetic voice question displays live text before
+  recording ends and produces a backend reply. Do not print the issued token.
+  Verify two expenses in a disposable test workspace and confirm two saved rows.
+
+## Trial embeddings on EC2
+
+Use a separate test PostgreSQL database with synthetic transactions, queries, and
+judgment feedback. On the internal test API host, set these variables in
+`/opt/spndrr/.env` and recreate the API container:
+
+```dotenv
+Embeddings__Provider=OpenRouterTrial
+Embeddings__SyntheticDataOnly=true
+```
+
+The embedding client uses the existing `OPENROUTER_API_KEY` and
+`nvidia/nemotron-3.5-embed-8b:free`. NVIDIA's free endpoint is for internal
+evaluation and excludes confidential and personal data. See the [OpenRouter model page](https://openrouter.ai/nvidia/nemotron-3.5-embed-8b:free/). Set
+`Embeddings__Provider=OpenAI` to switch back to `text-embedding-3-small` using
+`OPENAI_API_KEY`. Each reader only searches vectors from the selected model.
+
+The automatic EC2 workflow runs on pushes to `main`. Use a separately
+authorized build and SSM deployment to the test target for branch images.
+
 ## Deploy and migrate
 
 Take a recoverable Neon backup/restore point before migrations. Stop any old Railway API and workers before enabling the EC2 API against the same database; avoid two worker sets writing concurrently. This single-host rollout includes downtime.

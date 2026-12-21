@@ -4,7 +4,6 @@ using Microsoft.Extensions.Options;
 using MoneyMentor.Application.Privacy;
 using MoneyMentor.Domain.Entities;
 using MoneyMentor.Domain.Enums;
-using MoneyMentor.Infrastructure.Goals;
 using MoneyMentor.Infrastructure.JudgementReports;
 using MoneyMentor.Infrastructure.Persistence;
 using MoneyMentor.Infrastructure.Jev;
@@ -57,7 +56,7 @@ public sealed class MemoryAdmissionTests(MoneyMentorApiFactory factory)
             { BaseAddress = new Uri("https://api.typesafe.ai/") },
             Options.Create(new JevOptions { ApiKey = "test-key" })));
         var embeddings = new MemoryEmbeddingClient(new HttpClient(),
-            Options.Create(new OpenAiGoalPlanningOptions()));
+            Options.Create(new MemoryEmbeddingOptions()));
         var store = new FinancialMemoryStore(db, embeddings, factory.Clock);
         var service = new MemoryAdmissionService(db, jev, embeddings, store, factory.Clock);
         Assert.True(await service.ProcessNextAsync(CancellationToken.None));

@@ -4,6 +4,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSprin
 import { withAlpha } from './color';
 import { pressScale, spring, timing } from './motion';
 import { useTheme } from './ThemeProvider';
+import { Squircle } from './Squircle';
 import type { Theme } from './theme';
 
 export type PressLayer = 'primary' | 'on-primary' | 'none';
@@ -22,13 +23,14 @@ export type PressableScaleProps = Omit<PressableProps, 'style' | 'children'> & {
   /** When supplied, only this content scales. */
   scaleContent?: ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
+  continuousCorners?: boolean;
   pressedBackground?: string;
   stateLayerStyle?: StyleProp<ViewStyle>;
 };
 
 export function PressableScale({
   children, style, scaleTo = pressScale, layer = 'primary', scaleContent, contentStyle,
-  pressedBackground, stateLayerStyle, onPressIn, onPressOut, ...props
+  pressedBackground, stateLayerStyle, continuousCorners = false, onPressIn, onPressOut, ...props
 }: PressableScaleProps) {
   const theme = useTheme();
   const reduced = useReducedMotion();
@@ -43,12 +45,23 @@ export function PressableScale({
   const usesContentProps = contentStyle !== undefined || scaleContent !== undefined ||
     pressedBackground !== undefined || stateLayerStyle !== undefined;
   const visualStyle = usesContentProps ? contentStyle : style;
+  const surfaceStyle = [{ justifyContent: 'center' as const }, visualStyle];
+  const surfaceTransform = scaleContent === undefined && transform;
   const stateStyle = [
     StyleSheet.absoluteFill,
     { borderRadius: StyleSheet.flatten(visualStyle)?.borderRadius },
     stateLayerStyle,
     overlay,
   ];
+
+  const content = <>
+    {pressedBackground && <Animated.View pointerEvents="none" style={[stateStyle, { backgroundColor: pressedBackground }]} />}
+    {scaleContent !== undefined && <Animated.View style={transform}>{scaleContent}</Animated.View>}
+    {children}
+    {layer !== 'none' && <Animated.View pointerEvents="none" style={[
+      stateStyle, { backgroundColor: pressLayerColor(theme, layer) },
+    ]} />}
+  </>;
 
   // Center the visual content in the touch target without growing it to the scroll viewport.
   return (
@@ -58,15 +71,15 @@ export function PressableScale({
       onPressIn={event => { setPressed(true); onPressIn?.(event); }}
       onPressOut={event => { setPressed(false); onPressOut?.(event); }}
     >
-      <Animated.View style={[{ justifyContent: 'center' }, visualStyle, scaleContent === undefined && transform,
-        !usesContentProps && style && { overflow: 'hidden' }]}>
-        {pressedBackground && <Animated.View pointerEvents="none" style={[stateStyle, { backgroundColor: pressedBackground }]} />}
-        {scaleContent !== undefined && <Animated.View style={transform}>{scaleContent}</Animated.View>}
-        {children}
-        {layer !== 'none' && <Animated.View pointerEvents="none" style={[
-          stateStyle, { backgroundColor: pressLayerColor(theme, layer) },
-        ]} />}
-      </Animated.View>
+      {continuousCorners ? (
+        <Animated.View style={surfaceTransform}>
+          <Squircle style={[surfaceStyle, { overflow: 'hidden' }]}>{content}</Squircle>
+        </Animated.View>
+      ) : (
+        <Animated.View style={[surfaceStyle, surfaceTransform, !usesContentProps && style && { overflow: 'hidden' }]}>
+          {content}
+        </Animated.View>
+      )}
     </Pressable>
   );
 }

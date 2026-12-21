@@ -5,11 +5,15 @@ import { authHero } from "../auth/appearance";
 import { AuthBrand, AuthPrimary, AuthSlice, authEntrance, useAuthStatusBar } from "./AuthVisuals";
 import { Icon } from "./Icon";
 import { PressableScale } from "./PressableScale";
+import { Squircle } from "./Squircle";
 import { Text } from "./Text";
 import { dur } from "./motion";
+import { radius } from "./theme";
 
 const introEntrance = authEntrance(dur.instant);
 const artEntrance = authEntrance(dur.fast);
+const demoInset = 4;
+const demoRadius = radius.m;
 
 export function AuthWelcome({
   open, onRegister, onSignIn, testID, signInTestID,
@@ -41,17 +45,17 @@ export function AuthWelcome({
           <Animated.View entering={artEntrance} style={[styles.art, { minHeight: artHeight }]}
             accessible accessibilityRole="image" accessibilityLabel="Example. Type 240 rupees on lunch and Spndrr logs it under Dining.">
             <AuthSlice cover style={[styles.slice, { width: artWidth, height: artHeight }]} />
-            <View style={styles.demo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <View style={styles.exampleInput}>
+            <Squircle style={styles.demo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Squircle style={styles.exampleInput}>
                 <Icon name={{ ios: "sparkle", android: "auto_awesome" }} size={14} color={authHero.ice} />
                 <Text variant="label" style={[styles.exampleText, styles.exampleInputText]}>₹240 on lunch</Text>
                 <Icon name={{ ios: "return", android: "keyboard_return" }} size={15} color={authHero.ice} />
-              </View>
+              </Squircle>
               <View style={styles.exampleResult}>
                 <Icon name={{ ios: "checkmark.circle", android: "check_circle" }} size={16} color={authHero.ice} />
                 <Text variant="caption" style={styles.exampleText}>Expense logged · Dining</Text>
               </View>
-            </View>
+            </Squircle>
           </Animated.View>
 
           <View style={styles.actions}>
@@ -89,8 +93,8 @@ const styles = StyleSheet.create({
   promise: { color: authHero.muted, maxWidth: 310 },
   art: { justifyContent: "flex-end", marginHorizontal: -24, paddingHorizontal: 24, paddingTop: 132, paddingBottom: 8 },
   slice: { position: "absolute", top: 0, alignSelf: "center" },
-  demo: { alignSelf: "flex-start", minWidth: 194, maxWidth: "100%", backgroundColor: authHero.demoFill, borderColor: authHero.demoOutline, borderWidth: 1, borderRadius: 15, padding: 4 },
-  exampleInput: { flexDirection: "row", alignItems: "center", backgroundColor: authHero.demoInput, borderRadius: 10, gap: 8, paddingVertical: 5, paddingHorizontal: 8 },
+  demo: { alignSelf: "flex-start", minWidth: 194, maxWidth: "100%", backgroundColor: authHero.demoFill, borderColor: authHero.demoOutline, borderWidth: 1, borderRadius: demoRadius, padding: demoInset },
+  exampleInput: { flexDirection: "row", alignItems: "center", backgroundColor: authHero.demoInput, borderRadius: demoRadius - demoInset, gap: 8, paddingVertical: 5, paddingHorizontal: 8 },
   exampleText: { flexShrink: 1, color: authHero.white },
   exampleInputText: { flexGrow: 1 },
   exampleResult: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 4, paddingHorizontal: 8 },

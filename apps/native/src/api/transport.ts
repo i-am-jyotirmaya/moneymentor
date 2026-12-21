@@ -10,14 +10,15 @@ export function createTransport(baseUrl = getApiBaseUrl()): Transport {
     }
     const headers = new Headers(requestHeaders);
     headers.set("Accept", "application/json");
-    if (body !== undefined) headers.set("Content-Type", "application/json");
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers.set("Content-Type", "application/json");
     if (!headers.has("Authorization")) {
       const token = await getAccessToken();
       if (token) headers.set("Authorization", `Bearer ${token}`);
     }
     const response = await fetch(`${base}${path}`, {
       method, headers, credentials: "include",
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: multipart ? body : JSON.stringify(body) } : {}),
     });
     let text: string;
     try { text = await response.text(); }

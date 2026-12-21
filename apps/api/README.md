@@ -61,7 +61,7 @@ All finance routes require bearer authentication unless stated otherwise.
 | --- | --- |
 | Health/public | `GET /health/live`, `GET /health/ready`, `GET /api/public/privacy` |
 | Auth | `POST /api/auth/users`, `/login`, `/refresh`, `/logout`, `/refresh-tokens/revoke`; `GET /api/auth/me` |
-| Assistant | `POST /api/assistant/messages`; compatibility route `POST /api/expenses/input` |
+| Assistant | `POST /api/assistant/messages` and `POST /api/assistant/history/sync`, compatibility route `POST /api/expenses/input` |
 | Dashboard | `GET /api/dashboard/monthly?month=YYYY-MM&householdId=...` |
 | Transactions | `GET /api/transactions`, `GET/PATCH/DELETE /api/transactions/{id}`, `POST /{id}/restore`, `GET /trash` |
 | Categories | `GET/POST /api/categories`, `PATCH/DELETE /api/categories/{id}` |

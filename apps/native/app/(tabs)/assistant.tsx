@@ -1,39 +1,80 @@
 import { useOffline } from '../../src/workspace/connection';
-import { useSectionLoad, useSections, useSectionBanner } from '../../src/workspace/sections';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useSectionBanner } from '../../src/workspace/sections';
+import { ChatTimeline } from '../../src/workspace/chat-timeline';
+import { useChatHistory } from '../../src/workspace/use-chat-history';
+import type { ChatMessage, ChatScope } from '../../src/workspace/chat-history';
+import { ErrorNotice, Loading } from '../../src/workspace/ui';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AppState, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeInDown, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { AudioModule, useAudioStream } from 'expo-audio';
+import { CARTESIA_SAMPLE_RATE, openCartesiaTranscription } from '../../src/workspace/cartesia-live';
+import { createSpeechActivity } from '../../src/workspace/speech-activity';
+import { VoiceControl, WAVEFORM_BARS } from '../../src/workspace/voice-control';
 import type { CategoryCatalog, Transaction } from '../../src/api/models';
+import type { FinanceQuestionAnswer } from '../../src/api/workspace-models';
+import { formatMoney } from '../../src/lib/format';
 import { TransactionEditor } from '../../src/workspace/transaction-editor';
 import { buildTransactionPatch, toTransactionEditForm, validateTransactionEdit, type TransactionEditForm } from '../../src/workspace/transactions-data';
 import { useSession } from '../../src/auth/session';
 import { PlaceholderInput } from '../../src/ui/AuthForm';
+import { Squircle } from '../../src/ui/Squircle';
+import { useToast } from '../../src/ui/Toast';
 import { Chip, Icon, PressableScale, TxRow, useThemedStyles, type IconName } from '../../src/ui';
 import { useTheme, type ThemeValue } from '../../src/ui/ThemeProvider';
 import { useDockSpace } from '../../src/workspace/dock';
 import { useWorkspace } from '../../src/workspace/context';
-import { askExamples, assistantError, buildAssistantRequest, hasConversation, initialAssistantMessages, logExamples, looksLikeFinanceQuestion, responseMessage, userMessage } from '../../src/workspace/assistant-data';
+import { askExamples, assistantError, buildAssistantRequest, financeContextFor, logExamples, looksLikeFinanceQuestion, responseMessage, userMessage } from '../../src/workspace/assistant-data';
 
 export default function Assistant() {
   const { session } = useSession();
-  return <AssistantChat key={session?.user.id} />;
+  const { householdId, households, loading, retry } = useWorkspace();
+  const userId = session?.user.id;
+  if (!userId || !householdId || !households?.households.some(h => h.id === householdId)) {
+    return loading ? <Loading label="Loading chat" /> :
+      <ErrorNotice error="Couldn’t open this household." retry={retry} />;
+  }
+  return <AssistantChat key={userId + ':' + householdId} scope={{ userId, householdId }} />;
 }
-function AssistantChat() {
+function AssistantChat({ scope }: { scope: ChatScope }) {
   const { client } = useSession();
+  const toast = useToast();
   const workspace = useWorkspace();
   const offline = useOffline();
   const banner = useSectionBanner('assistant');
-  const { cache } = useSections();
-  const history = useSectionLoad('assistant', 'assistant-history', async () => (cache.get('assistant-history')?.data as ReturnType<typeof initialAssistantMessages> | undefined) ?? initialAssistantMessages());
-  const setHistory = history.setData;
-  const [messages, setMessages] = useState(() => history.data ?? initialAssistantMessages());
+  const { messages, ready, storageError, syncError, refresh, append, update, loadOlder } = useChatHistory(scope);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [voiceStarting, setVoiceStarting] = useState(false);
+  const [voiceFinishing, setVoiceFinishing] = useState(false);
+  const voiceActive = voiceStarting || recording;
+  const voiceInput = voiceActive || voiceFinishing;
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const composerText = voiceInput ? liveTranscript : text;
+  const voiceSession = useRef<ReturnType<typeof openCartesiaTranscription> | null>(null);
+  const speechActivity = useRef<ReturnType<typeof createSpeechActivity> | null>(null);
+  const waveform = useSharedValue<number[]>([]);
+  const { stream } = useAudioStream({
+    sampleRate: CARTESIA_SAMPLE_RATE,
+    channels: 1,
+    encoding: 'int16',
+    onBuffer: ({ data, sampleRate }) => {
+      const session = voiceSession.current;
+      if (!session) return;
+      session.send(data);
+      const activity = speechActivity.current?.(data, sampleRate);
+      if (!activity) return;
+      waveform.value = [...waveform.value.slice(1), activity.level];
+      if (activity.ended) void finishRecording();
+    },
+  });
+  const recordingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
   const alive = useRef(true);
-  const list = useRef<ComponentRef<typeof ScrollView>>(null);
+  const focused = useRef(false);
   const root = useRef<ComponentRef<typeof View>>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const theme = useTheme();
@@ -46,31 +87,153 @@ function AssistantChat() {
   const focusKey = `${compose ?? ''}:${at ?? ''}:${fillNonce}`;
   const autoFocus = !!at || fillNonce > 0;
   function fill(example: string) { setText(example); setFillNonce(n => n + 1); }
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => { setHistory(messages); }, [messages, setHistory]);
-  async function submit() {
-    if (offline || !text.trim() || lock.current) return;
+  const cancelVoice = useCallback(() => {
+    if (recordingTimer.current) clearTimeout(recordingTimer.current);
+    speechActivity.current = null;
+    const session = voiceSession.current;
+    voiceSession.current = null;
+    session?.cancel();
+    if (stream.isStreaming) stream.stop();
+  }, [stream]);
+
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    return () => {
+      focused.current = false;
+      cancelVoice();
+      setVoiceStarting(false);
+      setRecording(false);
+      setVoiceFinishing(false);
+      setLiveTranscript('');
+    };
+  }, [cancelVoice]));
+
+  useEffect(() => {
+    alive.current = true;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'background') return;
+      cancelVoice();
+      setVoiceStarting(false);
+      setRecording(false);
+      setVoiceFinishing(false);
+      setLiveTranscript('');
+    });
+    return () => {
+      alive.current = false;
+      subscription.remove();
+      cancelVoice();
+    };
+  }, [cancelVoice]);
+  async function submit(source = text, mode: 'Text' | 'Voice' = 'Text') {
+    if (offline || !source.trim() || lock.current || !alive.current) return;
     const selected = workspace.households?.households.find(h => h.id === workspace.householdId);
-    if (selected?.canWrite === false && !looksLikeFinanceQuestion(text.trim())) {
+    if (mode === 'Text' && selected?.canWrite === false && !looksLikeFinanceQuestion(source.trim())) {
       setError('This household is read-only for Viewers. You can still ask finance questions.'); return;
     }
     lock.current = true; setBusy(true); setError(null);
-    const request = buildAssistantRequest(text, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR', workspace.householdId);
-    setMessages(current => [...current, userMessage(text)]); setText('');
+    const request = { ...buildAssistantRequest(source, workspace.settings?.currencyCode ?? workspace.dashboard?.currencyCode ?? 'INR',
+      workspace.householdId, undefined, financeContextFor(messages, workspace.householdId)), inputMode: mode };
+    append([userMessage(source)]);
+    if (mode === 'Text') setText('');
     try {
       const result = await client.sendAssistant(request);
       if (result.transaction) workspace.retry();
-      if (alive.current) setMessages(current => [...current, responseMessage(result)]);
-    } catch (caught) { if (alive.current) setError(assistantError(caught)); }
+      if (client.getSnapshot().session?.user.id === scope.userId) append(result.transactions && result.transactions.length > 1
+        ? result.transactions.map((transaction, index) => responseMessage({ ...result, status: 'Responded', transaction, assistantMessage: index === result.transactions!.length - 1 ? result.assistantMessage : null }))
+        : [responseMessage(result, scope.householdId)]);
+    } catch (caught) {
+      if (alive.current && focused.current) toast.show({ message: assistantError(caught), tone: 'negative' });
+    }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
-  const [editor, setEditor] = useState<{ index: number; transaction: Transaction; form: TransactionEditForm; catalog: CategoryCatalog | null } | null>(null);
+  async function toggleRecording() {
+    if (lock.current || Platform.OS === 'web') return;
+    if (recording) {
+      await finishRecording();
+      return;
+    }
+    if (offline) return;
+
+    lock.current = true;
+    Keyboard.dismiss();
+    setVoiceStarting(true);
+    setError(null);
+    waveform.value = Array(WAVEFORM_BARS).fill(0);
+    setLiveTranscript('');
+    try {
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
+      if (!permission.granted) throw new Error('Microphone access is required.');
+      let session = voiceSession.current;
+      if (!session?.available) {
+        session?.cancel();
+        const credentials = await client.createTranscriptionSession();
+        if (!alive.current || !focused.current || AppState.currentState !== 'active') return;
+        session = openCartesiaTranscription(credentials, setLiveTranscript, error => {
+          cancelVoice();
+          setRecording(false);
+          setLiveTranscript('');
+          if (focused.current) toast.show({ message: error.message, tone: 'negative' });
+        });
+        voiceSession.current = session;
+        await session.ready;
+      }
+      if (voiceSession.current !== session) return;
+      if (!session.begin()) throw new Error('The voice provider disconnected. Tap the microphone to retry.');
+      await stream.start();
+      if (voiceSession.current !== session) {
+        if (stream.isStreaming) stream.stop();
+        return;
+      }
+      speechActivity.current = createSpeechActivity();
+      setRecording(true);
+      recordingTimer.current = setTimeout(() => void finishRecording(), 30000);
+    } catch (caught) {
+      cancelVoice();
+      if (alive.current && focused.current && AppState.currentState === 'active') {
+        setLiveTranscript('');
+        toast.show({ message: caught instanceof Error ? caught.message : 'Could not start live transcription.', tone: 'negative' });
+      }
+    } finally {
+      lock.current = false;
+      if (alive.current) setVoiceStarting(false);
+    }
+  }
+  async function finishRecording() {
+    const session = voiceSession.current;
+    if (lock.current || !alive.current || !session) return;
+
+    lock.current = true;
+    if (recordingTimer.current) clearTimeout(recordingTimer.current);
+    speechActivity.current = null;
+    setRecording(false);
+    setVoiceFinishing(true);
+    let transcript = '';
+    try {
+      stream.stop();
+      transcript = await session.finish();
+      if (!transcript) throw new Error('No speech was detected. Try again.');
+    } catch (caught) {
+      if (alive.current && voiceSession.current === session) {
+        toast.show({ message: caught instanceof Error ? caught.message : 'Could not finish live transcription.', tone: 'negative' });
+      }
+    } finally {
+      if (voiceSession.current === session) {
+        setLiveTranscript('');
+      } else {
+        transcript = '';
+      }
+      lock.current = false;
+      if (alive.current) setVoiceFinishing(false);
+    }
+    if (transcript && alive.current && focused.current) await submit(transcript, 'Voice');
+  }
+  const [editor, setEditor] = useState<{ message: ChatMessage; transaction: Transaction; form: TransactionEditForm; catalog: CategoryCatalog | null } | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
-  function openEditor(index: number) {
-    const tx = messages[index]?.transaction;
+  function openEditor(message: ChatMessage) {
+    const tx = message.transaction;
     if (!tx) return;
     setEditorError(null);
-    setEditor({ index, transaction: tx, form: toTransactionEditForm(tx), catalog: null });
+    setEditor({ message, transaction: tx, form: toTransactionEditForm(tx), catalog: null });
     void client.categories(tx.householdId).then(catalog => setEditor(current => current && current.transaction.id === tx.id ? { ...current, catalog } : current)).catch(() => undefined);
   }
   async function saveEditor() {
@@ -81,62 +244,114 @@ function AssistantChat() {
     try {
       const updated = await client.updateTransaction(editor.transaction.id, buildTransactionPatch(editor.transaction, editor.form));
       workspace.retry();
-      if (alive.current) { setMessages(current => current.map((m, i) => i === editor.index ? { ...m, transaction: updated } : m)); setEditor(null); }
+      if (client.getSnapshot().session?.user.id === scope.userId) update({ ...editor.message, transaction: updated });
+      if (alive.current) setEditor(null);
     } catch (caught) { if (alive.current) setEditorError(assistantError(caught)); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
-  async function undoLogged(index: number) {
-    const tx = messages[index]?.transaction;
+  async function undoLogged(message: ChatMessage) {
+    const tx = message.transaction;
     if (!tx || offline || lock.current) return;
     lock.current = true; setBusy(true); setError(null);
     try {
       await client.deleteTransaction(tx.id);
       workspace.retry();
-      if (alive.current) setMessages(current => current.map((m, i) => i === index ? { ...m, undone: true } : m));
+      if (client.getSnapshot().session?.user.id === scope.userId) update({ ...message, undone: true });
     } catch (caught) { if (alive.current) setError(assistantError(caught)); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
-  const conversation = hasConversation(messages);
-  const placeholder = offline ? "You're offline" : 'Log a spend or ask…';
+  if (!ready) return <Loading label="Loading chat" />;
+  const placeholder = offline ? "You're offline" : voiceInput ? 'Voice transcript…' : 'Log a spend or ask…';
   return <View ref={root} testID="assistant-screen" style={[s.fill, { paddingBottom: dock }]} onLayout={() => root.current?.measureInWindow((_x, y) => setKeyboardOffset(y))}>
     <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset}>
-      <ScrollView ref={list} style={{ flex: 1 }} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled" onContentSizeChange={() => conversation && list.current?.scrollToEnd({ animated: true })} onLayout={() => conversation && list.current?.scrollToEnd({ animated: false })}>
-        {!conversation ? <View testID="assistant-empty" style={s.empty}>
+      {storageError ? <Text accessibilityRole="alert" style={s.error}>Chat history is unavailable. New messages may only appear in this session.</Text> : null}
+      {syncError && !storageError && !offline ? <Pressable accessibilityRole="button" onPress={() => void refresh()}
+        style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
+        <Text style={s.body}>Chat sync paused. Tap to retry</Text>
+      </Pressable> : null}
+      {!messages.length ? <ScrollView style={{ flex: 1 }} contentContainerStyle={s.messages} keyboardShouldPersistTaps="handled">
+        <View testID="assistant-empty" style={s.empty}>
           <Text accessibilityRole="header" maxFontSizeMultiplier={1.5} style={s.display}>Log it, or ask about it.</Text>
           <Text style={s.body}>Type what you spent or received the way you’d text a friend, or ask anything about your money.</Text>
           <View style={s.examples}>{logExamples.map(example => <Example key={example} text={example} icon={{ android: 'north_west', ios: 'arrow.up.left' }} onPress={() => fill(example)} />)}</View>
           <Text style={s.overline}>Or ask</Text>
           <View style={s.examples}>{askExamples.map(example => <Chip key={example} label={example} icon={{ android: 'forum', ios: 'bubble.left.and.bubble.right' }} onPress={() => fill(example)} />)}</View>
-        </View> : messages.map((message, index) => message.role === 'user'
-          ? <View key={index} testID={`assistant-message-${index}`} style={[s.bubble, s.user]}><Text style={s.userText}>{message.text}</Text></View>
-          : <Animated.View key={index} entering={FadeInDown.duration(theme.motion.duration.base).reduceMotion(ReduceMotion.System)} testID={`assistant-message-${index}`} style={[s.bubble, s.assistant]}>
-            {message.transaction ? <View style={{ gap: 10 }}>
-              <TxRow tx={message.transaction} />
-              {message.undone
-                ? <View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'undo', ios: 'arrow.uturn.backward' }} size={18} color={theme.color.text2} /><Text style={[s.confirmText, { color: theme.color.text2 }]}>Removed from Transactions</Text></View>
-                : <><View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'check_circle', ios: 'checkmark.circle.fill' }} size={18} color={theme.color.income} /><Text style={s.confirmText}>Added to Transactions</Text></View>
-                  <View style={s.cardActions}>
-                    <SmallButton icon={{ android: 'edit', ios: 'pencil' }} label="Edit" disabled={busy || offline} onPress={() => openEditor(index)} />
-                    <SmallButton icon={{ android: 'undo', ios: 'arrow.uturn.backward' }} label="Undo" disabled={busy || offline} onPress={() => void undoLogged(index)} />
-                  </View></>}
-              {message.text ? <Text style={s.assistantText}>{message.text}</Text> : null}
-            </View> : <><Text style={s.assistantText}>{message.text}</Text>{message.addedToTransactions ? <Text style={s.confirmText} accessibilityLiveRegion="polite">Added to Transactions</Text> : null}</>}
-          </Animated.View>)}
-        {busy ? <View style={[s.bubble, s.assistant, s.pending]} accessible accessibilityRole="progressbar" accessibilityLabel="Sending message" accessibilityState={{ busy: true }} accessibilityLiveRegion="polite"><TypingDots /></View> : null}
-      </ScrollView>
-      <View style={s.composer}>{error && !offline && !banner ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}<View style={s.inputRow}>
-        <PlaceholderInput key={focusKey} autoFocus={autoFocus} testID="assistant-input" accessibilityLabel="Message Spndrr"
-          wrapperStyle={s.inputWrapper} style={[s.inputText, s.input, Platform.OS === 'ios' && !text && s.emptyInput]}
-          placeholderStyle={s.inputText}
-          placeholderOverlayStyle={s.inputPlaceholderOverlay} multiline maxLength={4000} editable={!offline}
-          placeholder={placeholder} placeholderTextColor={theme.color.text3} value={text} onChangeText={setText} />
-        <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'} accessibilityState={{ disabled: busy || offline, busy }} disabled={busy || offline} accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()} style={[s.send, (busy || !text.trim()) && { opacity: 0.6 }]}>
-          <Icon name={{ android: 'arrow_upward', ios: 'arrow.up' }} color={theme.color.onPrimary} />
-        </Pressable>
-      </View></View>
+        </View>
+      </ScrollView> : <ChatTimeline messages={messages} loadOlder={loadOlder}
+        renderMessage={(message, index) => message.role === 'user'
+          ? <Squircle testID={`assistant-message-${index}`} style={[s.message, s.bubble, s.user]}><Text style={s.userText}>{message.text}</Text></Squircle>
+          : <Animated.View entering={index === messages.length - 1 ? FadeInDown.duration(theme.motion.duration.base).reduceMotion(ReduceMotion.System) : undefined} testID={`assistant-message-${index}`} style={s.message}>
+            <Squircle style={[s.bubble, s.assistant]}>
+              {message.transaction ? <View style={{ gap: 10 }}>
+                <TxRow tx={message.transaction} />
+                {message.undone
+                  ? <View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'undo', ios: 'arrow.uturn.backward' }} size={18} color={theme.color.text2} /><Text style={[s.confirmText, { color: theme.color.text2 }]}>Removed from Transactions</Text></View>
+                  : <><View style={s.confirm} accessibilityLiveRegion="polite"><Icon name={{ android: 'check_circle', ios: 'checkmark.circle.fill' }} size={18} color={theme.color.income} /><Text style={s.confirmText}>Added to Transactions</Text></View>
+                    <View style={s.cardActions}>
+                      <SmallButton icon={{ android: 'edit', ios: 'pencil' }} label="Edit" disabled={busy || offline} onPress={() => openEditor(message)} />
+                      <SmallButton icon={{ android: 'undo', ios: 'arrow.uturn.backward' }} label="Undo" disabled={busy || offline} onPress={() => void undoLogged(message)} />
+                    </View></>}
+                {message.text ? <Text style={s.assistantText}>{message.text}</Text> : null}
+              </View> : <><Text style={s.assistantText}>{message.text}</Text>{message.financeAnswer ? <FinanceAnswerDetails answer={message.financeAnswer} /> : null}{message.undone ? <Text style={s.body}>Removed from Transactions</Text> : message.addedToTransactions ? <Text style={s.confirmText} accessibilityLiveRegion="polite">Added to Transactions</Text> : null}</>}
+            </Squircle>
+          </Animated.View>}
+        pending={busy ? <Squircle style={[s.message, s.bubble, s.assistant, s.pending]} accessible accessibilityRole="progressbar" accessibilityLabel="Sending message" accessibilityState={{ busy: true }} accessibilityLiveRegion="polite"><TypingDots /></Squircle> : null} />}
+      <View style={s.composer}>
+        {voiceActive ? <Text style={s.body} accessibilityLiveRegion="polite">
+          {recording ? 'Listening… Pause to send, or tap Stop.' : 'Wait for Listening before speaking.'}
+        </Text> : null}
+        {error && !offline && !banner ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
+        <VoiceControl active={voiceActive} recording={recording} levels={waveform}
+          disabled={voiceStarting || voiceFinishing || busy || (offline && !recording)}
+          onPress={() => void toggleRecording()}
+          sendButton={
+            <Pressable testID="assistant-send" accessibilityRole="button" accessibilityLabel={busy ? 'Sending message' : 'Send message'}
+              accessibilityState={{ disabled: busy || offline || voiceInput, busy }} disabled={busy || offline || voiceInput}
+              accessibilityHint={offline ? "You're offline" : undefined} onPress={() => void submit()}
+              style={[s.send, (busy || voiceInput || !text.trim()) && { opacity: 0.6 }]}>
+              <Icon name={{ android: 'arrow_upward', ios: 'arrow.up' }} color={theme.color.onPrimary} />
+            </Pressable>
+          }>
+          <PlaceholderInput key={focusKey} autoFocus={autoFocus} testID="assistant-input" accessibilityLabel="Message Spndrr"
+            wrapperStyle={s.inputWrapper} style={[s.inputText, s.input, Platform.OS === 'ios' && !composerText && s.emptyInput]}
+            placeholderStyle={s.inputText} placeholderOverlayStyle={s.inputPlaceholderOverlay}
+            multiline maxLength={4000} editable={!offline && !voiceInput}
+            placeholder={placeholder} placeholderTextColor={theme.color.text3} value={composerText} onChangeText={setText} />
+        </VoiceControl>
+      </View>
     </KeyboardAvoidingView>
     {editor ? <TransactionEditor transaction={editor.transaction} catalog={editor.catalog} form={editor.form} setForm={form => setEditor({ ...editor, form })} saving={busy} error={editorError}
-      close={() => setEditor(null)} save={() => void saveEditor()} onDelete={() => { const index = editor.index; setEditor(null); void undoLogged(index); }} /> : null}
+      close={() => setEditor(null)} save={() => void saveEditor()} onDelete={() => { const message = editor.message; setEditor(null); void undoLogged(message); }} /> : null}
+  </View>;
+}
+function FinanceAnswerDetails({ answer }: { answer: FinanceQuestionAnswer }) {
+  const { color, type, radius } = useTheme();
+  const money = (amount: number) => formatMoney(amount, answer.currencyCode);
+  const comparison = answer.comparison;
+  const bars = comparison && answer.amount !== null
+    ? [{ name: 'Selected period', amount: answer.amount }, { name: 'Comparison period', amount: comparison.amount }]
+    : answer.kind === 'SpendingBreakdown' ? answer.categories.slice(0, 5) : [];
+  const max = Math.max(1, ...bars.map(item => Math.abs(item.amount)));
+  const matches = answer.matches ?? [];
+  if (!bars.length && !matches.length) return null;
+  return <View testID="finance-answer-details" style={{ marginTop: 12, gap: 12 }}>
+    {bars.map((item, index) => <View key={`${item.name}-${index}`} style={{ gap: 4 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={[type.caption, { color: color.text2, flex: 1 }]}>{item.name}</Text>
+        <Text style={[type.label, { color: color.text }]}>{money(item.amount)}</Text>
+      </View>
+      <View style={{ height: 6, backgroundColor: color.outline, borderRadius: radius.m, overflow: 'hidden' }}>
+        <View style={{ height: 6, backgroundColor: item.amount < 0 ? color.income : color.primary,
+          width: `${Math.abs(item.amount) / max * 100}%` }} />
+      </View>
+    </View>)}
+    {comparison?.percentageChange != null ? <Text style={[type.caption, { color: color.text2 }]}>
+      Change: {comparison.percentageChange > 0 ? '+' : ''}{comparison.percentageChange}%
+    </Text> : null}
+    {matches.map(match => <View key={match.id} style={{ gap: 2 }}>
+      <Text style={[type.label, { color: color.text }]}>{match.description} · {money(match.amount)}</Text>
+      <Text style={[type.caption, { color: color.text2 }]}>{match.transactionDate}{match.categoryName ? ` · ${match.categoryName}` : ''}</Text>
+    </View>)}
   </View>;
 }
 function Example({ text, icon, onPress }: { text: string; icon: IconName; onPress: () => void }) {
@@ -181,10 +396,11 @@ const makeStyles = (t: ThemeValue) => ({
   body: { ...t.type.bodyL, color: t.color.text2 },
   overline: { ...t.type.overline, color: t.color.text2, marginTop: 8 },
   examples: { gap: 10, alignItems: 'flex-start' as const },
-  bubble: { maxWidth: '86%' as const, paddingHorizontal: 16, paddingVertical: 12, borderRadius: t.radius.l },
+  message: { maxWidth: '86%' as const, alignSelf: 'flex-start' as const },
+  bubble: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: t.radius.l },
   user: { alignSelf: 'flex-end' as const, backgroundColor: t.color.primary, borderBottomRightRadius: 6 },
   userText: { ...t.type.bodyL, color: t.color.onPrimary },
-  assistant: { alignSelf: 'flex-start' as const, backgroundColor: t.color.surfaceRaised, borderBottomLeftRadius: 6, ...(t.scheme === 'dark' ? {} : t.elevation.level1) },
+  assistant: { backgroundColor: t.color.surfaceRaised, borderBottomLeftRadius: 6, ...(t.scheme === 'dark' ? {} : t.elevation.level1) },
   assistantText: { ...t.type.bodyL, color: t.color.text },
   confirm: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 6 },
   confirmText: { ...t.type.label, color: t.color.income },
@@ -192,8 +408,7 @@ const makeStyles = (t: ThemeValue) => ({
   pending: { minWidth: 72 },
   error: { ...t.type.body, color: t.color.negative, backgroundColor: t.color.negativeContainer, borderRadius: t.radius.m, padding: 12 },
   composer: { paddingHorizontal: t.layout.gutter, paddingVertical: 8, gap: 8 },
-  inputRow: { flexDirection: 'row' as const, alignItems: 'flex-end' as const, gap: 10 },
-  inputWrapper: { flex: 1, minWidth: 0 },
+  inputWrapper: { minWidth: 0 },
   input: { minHeight: inputMinHeight, maxHeight: 120, borderRadius: 28, backgroundColor: t.scheme === 'dark' ? t.color.surfaceRaised : t.color.surface,
     borderColor: t.color.outline, borderWidth: inputInsets.border, paddingHorizontal: inputInsets.horizontal,
     paddingVertical: inputInsets.vertical, textAlignVertical: 'top' as const, color: t.color.text },

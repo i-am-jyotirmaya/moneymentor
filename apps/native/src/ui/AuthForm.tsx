@@ -16,6 +16,7 @@ import { Button as UiButton } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { dur, ease } from "./motion";
 import { PrivacyPolicySheet } from "./PrivacyPolicySheet";
+import { Squircle } from "./Squircle";
 import { Text } from "./Text";
 import { useTheme } from "./ThemeProvider";
 
@@ -64,7 +65,7 @@ export function Field({ label, leading, error, auth = false, optional = false, s
       <Text variant="label" style={local.fieldLabel}>{label}</Text>
       {optional && <Text variant="caption" tone="text2">Optional</Text>}
     </View> : <NativeText style={styles.label}>{label}</NativeText>}
-    <View style={[local.frame, auth && local.authFrame, { borderColor, borderWidth: outlined ? 2 : 1, backgroundColor }, multiline && local.multiline]}>
+    <Squircle style={[local.frame, auth && local.authFrame, { borderColor, borderWidth: outlined ? 2 : 1, backgroundColor }, multiline && local.multiline]}>
       {leading ? <Icon name={leading} size={20} color="text2" /> : null}
       <PlaceholderInput accessibilityLabel={optional ? `${label} (optional)` : label} {...props}
         accessibilityState={locked ? { disabled: true } : props.accessibilityState}
@@ -76,7 +77,7 @@ export function Field({ label, leading, error, auth = false, optional = false, s
         {auth ? <Text variant="caption" tone="primaryText">{revealed ? "Hide" : "Show"}</Text> :
           <Icon name={revealed ? { ios: "eye.slash", android: "visibility_off" } : { ios: "eye", android: "visibility" }} size={22} color="text2" />}
       </Pressable>}
-    </View>
+    </Squircle>
     {error ? <View accessibilityLiveRegion="polite" style={local.inlineError}><Icon name={{ ios: "exclamationmark.circle", android: "error" }} size={16} color="negative" /><Text variant="caption" tone="negative" style={local.shrink}>{error}</Text></View> : null}
   </View>;
 }

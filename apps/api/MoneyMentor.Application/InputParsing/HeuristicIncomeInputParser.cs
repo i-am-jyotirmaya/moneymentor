@@ -1,14 +1,9 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace MoneyMentor.Application.InputParsing;
 
 public sealed class HeuristicIncomeInputParser : IIncomeInputParser
 {
-    private static readonly Regex AmountRegex = new(
-        @"(?<![\p{L}\p{N}])(?:(?<prefix>\u20b9|rs\.?|inr|rupees?|rupaye)\s*)?(?<number>\d+(?:[,\s]\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?:\s*(?<unit>k|thousand|thousands|lakh|lakhs|lac|lacs|crore|crores|cr))?(?:\s*(?<suffix>\u20b9|rs\.?|inr|rupees?|rupaye|bucks))?(?![\p{L}\p{N}])",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
     private static readonly Regex SenderBeforeVerbRegex = new(
         @"^\s*(?<sender>[\p{L}][\p{L} .'-]{0,79}?)\s+(?:sent|gave|paid|transferred)\s+(?:me|mujhe)\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -52,7 +47,7 @@ public sealed class HeuristicIncomeInputParser : IIncomeInputParser
                 "This looks like a bill payment or expense rather than income."));
         }
 
-        var amount = ExtractAmount(sourceText);
+        var amount = TranscriptAmounts.Find(sourceText).Select(a => (decimal?)a.Amount).FirstOrDefault();
         var senderName = ExtractSender(sourceText);
         var reason = ExtractReason(sourceText, terms, senderName);
         var hasIncomeSignal = IncomeInputKeywordSets.IncomeSignals.Any(terms.Contains)
@@ -100,38 +95,6 @@ public sealed class HeuristicIncomeInputParser : IIncomeInputParser
             IncomeInputAssistantMessages.BuildParsedMessage(draft)));
     }
 
-    private static decimal? ExtractAmount(string sourceText)
-    {
-        foreach (Match match in AmountRegex.Matches(sourceText))
-        {
-            var numericText = match.Groups["number"].Value.Replace(",", string.Empty, StringComparison.Ordinal)
-                .Replace(" ", string.Empty, StringComparison.Ordinal);
-            if (!decimal.TryParse(
-                    numericText,
-                    NumberStyles.AllowDecimalPoint,
-                    CultureInfo.InvariantCulture,
-                    out var value))
-            {
-                continue;
-            }
-
-            var multiplier = match.Groups["unit"].Value.ToLowerInvariant() switch
-            {
-                "k" or "thousand" or "thousands" => 1_000m,
-                "lakh" or "lakhs" or "lac" or "lacs" => 100_000m,
-                "crore" or "crores" or "cr" => 10_000_000m,
-                _ => 1m
-            };
-            var amount = value * multiplier;
-            if (amount > 0m)
-            {
-                return amount;
-            }
-        }
-
-        return SpokenAmountParser.Find(sourceText)?.Amount;
-    }
-
     private static string? ExtractSender(string sourceText)
     {
         foreach (var regex in new[]
@@ -145,7 +108,9 @@ public sealed class HeuristicIncomeInputParser : IIncomeInputParser
             var match = regex.Match(sourceText);
             if (match.Success)
             {
-                return ToDisplayText(match.Groups["sender"].Value);
+                var sender = ToDisplayText(match.Groups["sender"].Value);
+                // A relative reference is not an employer's name.
+                return sender is "My Previous Company" or "My Previous Employer" or "My Former Employer" ? null : sender;
             }
         }
 
@@ -157,6 +122,8 @@ public sealed class HeuristicIncomeInputParser : IIncomeInputParser
         IReadOnlySet<string> terms,
         string? senderName)
     {
+        if (IncomeInputKeywordSets.IsSettlementIncome(terms)) return "Full and final settlement";
+
         var englishMatch = EnglishReasonRegex.Match(sourceText);
         if (englishMatch.Success)
         {
@@ -166,7 +133,7 @@ public sealed class HeuristicIncomeInputParser : IIncomeInputParser
         var hindiMatch = HindiReasonRegex.Match(sourceText);
         if (hindiMatch.Success)
         {
-            var reason = AmountRegex.Replace(hindiMatch.Groups["reason"].Value, " ");
+            var reason = TranscriptAmounts.AmountRegex.Replace(hindiMatch.Groups["reason"].Value, " ");
             if (!string.IsNullOrWhiteSpace(senderName))
             {
                 reason = Regex.Replace(

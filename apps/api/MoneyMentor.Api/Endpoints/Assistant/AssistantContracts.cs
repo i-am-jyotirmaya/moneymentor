@@ -13,6 +13,7 @@ public sealed class AssistantMessageRequest
     public string Text { get; init; } = string.Empty;
 
     public Guid? HouseholdId { get; init; }
+    public Guid? FinanceContextId { get; init; }
 
     [MaxLength(32)]
     public string InputMode { get; init; } = "Text";
@@ -37,4 +38,6 @@ public sealed record AssistantMessageResponse(
     IReadOnlyCollection<string> Errors)
 {
     public IncomeDraft? ParsedIncomeDebug { get; init; }
+    public IReadOnlyCollection<TransactionModel> Transactions { get; init; } = [];
+    public MoneyMentor.Application.Goals.GoalModel? Goal { get; init; }
 }

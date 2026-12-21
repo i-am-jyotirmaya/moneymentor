@@ -78,7 +78,7 @@ export function SectionPanel({ section }: { section: { status: string; failure: 
 }
 export function useSectionBanner(active: string) {
   const { notices, offline, retry } = useSections();
-  const notice = notices[active === 'dashboard' ? 'workspace' : active];
+  const notice = notices[active === 'dashboard' || active === 'assistant' ? 'workspace' : active];
   const bootstrap = notices.workspace;
   const childFailure = Object.entries(notices).find(([name, value]) => name.startsWith(`${active}:`) && value.failure)?.[1].failure;
   const failure = notice?.failure ?? childFailure ?? bootstrap?.failure;

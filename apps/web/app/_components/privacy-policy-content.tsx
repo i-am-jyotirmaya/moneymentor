@@ -42,6 +42,10 @@ export function PrivacyPolicyContent({ headingLevel = 1 }: PrivacyPolicyContentP
           <p className="mt-2">We use your data to run Spndrr, calculate reports deterministically, deliver invitations, secure sessions, diagnose reliability problems, and improve the beta. We do not use AI-generated values as the source of truth for financial totals.</p>
         </section>
         <section>
+          <Heading className="text-xl font-semibold text-[var(--ink)]">Voice input (POC)</Heading>
+          <p className="mt-2">When you use voice input, your recording is sent to Cartesia for transcription. The transcript is sent to the configured OpenRouter preset for action parsing. The account phrase and available account names and aliases are sent to Jev for account and payment-method matching. Spndrr does not persist the uploaded audio. You can type instead.</p>
+        </section>
+        <section>
           <Heading className="text-xl font-semibold text-[var(--ink)]">Households and visibility</Heading>
           <p className="mt-2">Private transactions remain visible only to you. Household-visible transactions can be read by active members of that household. Viewer members cannot change financial records.</p>
         </section>
