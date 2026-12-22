@@ -100,6 +100,7 @@ public sealed class LandingWaitlistTests(MoneyMentorApiFactory factory)
         var entry = await db.MvpAccessRequests.AsNoTracking().SingleAsync(item => item.NormalizedEmail == email.ToUpperInvariant());
         Assert.Equal("Tester", entry.Name);
         Assert.Equal("Pending", entry.Status);
+        Assert.True(entry.QueueNumber > 0);
         Assert.Contains("Landing waitlist", entry.Reason!);
         Assert.Null(entry.TokenHash);
         Assert.Null(entry.ReviewedAt);

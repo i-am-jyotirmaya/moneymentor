@@ -26,6 +26,7 @@ using MoneyMentor.Application.InputParsing;
 using MoneyMentor.Application.Telemetry;
 using MoneyMentor.Api.Endpoints;
 using MoneyMentor.Api.Endpoints.Auth;
+using MoneyMentor.Api.Endpoints.AccessReview;
 using MoneyMentor.Api.Endpoints.Privacy;
 using MoneyMentor.Api.Endpoints.Public;
 using MoneyMentor.Api.Production;
@@ -81,6 +82,10 @@ var landingWaitlist = builder.Configuration.GetSection(LandingWaitlistOptions.Se
     .Get<LandingWaitlistOptions>() ?? new LandingWaitlistOptions();
 landingWaitlist.Validate(builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"));
 builder.Services.AddSingleton(landingWaitlist);
+var accessReview = builder.Configuration.GetSection(AccessReviewOptions.Section).Get<AccessReviewOptions>()
+    ?? new AccessReviewOptions();
+accessReview.Validate();
+builder.Services.AddSingleton(accessReview);
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<MonthlyDashboardBuilder>();
@@ -100,6 +105,9 @@ builder.Services.AddScoped<IIncomeInputParser, HeuristicIncomeInputParser>();
 builder.Services.AddSingleton<IIncomeInputDraftStore, InMemoryIncomeInputDraftStore>();
 builder.Services.AddScoped<IIncomeInputProcessor, IncomeInputProcessor>();
 builder.Services.AddMoneyMentorAuth(builder.Configuration);
+builder.Services.AddAuthorization(options => options.AddPolicy(
+    AccessReviewOptions.OwnerPolicy, policy => policy.RequireAuthenticatedUser()
+        .RequireAssertion(context => accessReview.IsOwner(context.User))));
 builder.Services.Configure<ProductOptions>(builder.Configuration.GetSection(ProductOptions.SectionName));
 builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = context =>
@@ -264,6 +272,8 @@ app.UseMiddleware<PrivacyConsentMiddleware>();
 app.UseAuthorization();
 app.MapMoneyMentorEndpoints();
 app.MapLandingWaitlistEndpoints();
+if (accessReview.Enabled)
+    app.MapAccessReviewEndpoints();
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
     Predicate = _ => false

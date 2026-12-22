@@ -42,7 +42,21 @@ internal sealed class PostgresMvpAccessService(
             .SingleOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<MvpAccessRequestSummary>> ListAsync(string status, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<MvpAccessRequestSummary>> ListAsync(string status, CancellationToken cancellationToken) =>
+        await Project(Query(status)).ToListAsync(cancellationToken);
+
+    public async Task<MvpAccessRequestPage> ListPageAsync(
+        string status, long after, int limit, CancellationToken cancellationToken)
+    {
+        if (after < 0 || limit is < 1 or > 100)
+            throw new ArgumentException("Invalid queue cursor or page size.");
+        var items = await Project(Query(status).Where(item => item.QueueNumber > after).Take(limit + 1))
+            .ToListAsync(cancellationToken);
+        long? nextAfter = items.Count > limit ? items[limit - 1].QueueNumber : null;
+        return new MvpAccessRequestPage(items.Take(limit).ToArray(), nextAfter);
+    }
+
+    private IQueryable<MvpAccessRequest> Query(string status)
     {
         var normalizedStatus = status.ToLowerInvariant() switch
         {
@@ -50,14 +64,15 @@ internal sealed class PostgresMvpAccessService(
             "registered" => "Registered", "all" => null,
             _ => throw new ArgumentException("Status must be pending, approved, rejected, registered, or all.")
         };
-        return await dbContext.MvpAccessRequests.AsNoTracking()
+        return dbContext.MvpAccessRequests.AsNoTracking()
             .Where(item => normalizedStatus == null || item.Status == normalizedStatus)
-            .OrderBy(item => item.RequestedAt)
-            .Select(item => new MvpAccessRequestSummary(item.Id, item.Name, item.Email, item.Reason,
-                item.Status, item.RequestedAt, item.ReviewedBy, item.ReviewedAt, item.ExpiresAt,
-                item.DeliveryStatus, item.LastDeliveryError))
-            .ToListAsync(cancellationToken);
+            .OrderBy(item => item.QueueNumber);
     }
+
+    private static IQueryable<MvpAccessRequestSummary> Project(IQueryable<MvpAccessRequest> query) =>
+        query.Select(item => new MvpAccessRequestSummary(item.Id, item.QueueNumber, item.Name, item.Email, item.Reason,
+                item.Status, item.RequestedAt, item.ReviewedBy, item.ReviewedAt, item.ExpiresAt,
+                item.DeliveryStatus, item.LastDeliveryError));
 
     public async Task ReviewAsync(Guid id, string action, string operatorName, CancellationToken cancellationToken)
     {

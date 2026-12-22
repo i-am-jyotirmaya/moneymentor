@@ -166,3 +166,82 @@ checks passed. .NET SDK and Docker were absent; the integration tests
 were added but could not be built or executed here. Chromium's executable
 was missing so a real-browser smoke test could not run. These are
 release-blocking validation gaps, not evidence of a passing backend build.
+
+## Owner review and queue extension
+
+Each access request now has a permanent internal bigint queue number. The
+additive auth migration `20261222111500_AddAccessRequestQueue` backfills existing
+requests ordered by RequestedAt and Id, then sets a PostgreSQL sequence default
+for future requests. The unique index protects concurrent inserts. Repeated
+submissions cannot replace or reset a number. Sequence gaps are normal
+(conflicts, rolled-back transactions and erasure); the number is a priority
+ticket, not a live position or promise of access. It is not returned by public
+submission endpoints because doing so could reveal existing-account/request
+status. Pending lists and the existing CLI sort ascending by queue number.
+The admin can override this ordering and no automatic approvals occur.
+
+This introduces a migration where the original landing-only patch had none.
+Do not apply it to production yet; verify the historical backfill on an
+isolated copy with representative synthetic entries before rollout. The
+migration is additive and keeps all prior invitation/status fields intact.
+
+### Private review console
+
+The public `spndrr.com` landing is static, so the console is served by the
+existing API as a same-origin HTML/JS/CSS page. This avoids granting new
+credentialed CORS permissions to a public marketing origin and avoids an
+additional server. The future bookmark will be:
+
+```text
+https://<configured API_HOST>/ops/access-requests/<private-random-bookmark-key>
+```
+
+For example, the existing documentation references api.spndrr.com. Do not put
+any credentials in URLs or commit a live bookmark key. The bookmark only
+obscures the login shell and is not authorization. The dashboard is not linked
+from the landing page; no applicant data is in the shell or static assets.
+The API always checks a valid, live JWT session against a single configured
+ASP.NET Identity user GUID, not an email or self-assigned role.
+
+Disabled by default:
+```text
+AccessReview__Enabled=false
+AccessReview__OwnerUserId=
+AccessReview__BookmarkKey=
+```
+
+For a separately approved future staging/production release, configure the
+existing owner's Identity GUID (from a trusted operator lookup) and a random
+URL-safe key of 24–128 characters in private environment configuration. Choose
+a new random key in production, rather than a test fixture or predictable
+value. Bookmark only in the owner's browser. Treat ingress access logs as
+sensitive; depending on proxy settings, they may contain the bookmark path.
+The route template in application logs is parameterized. If a root-domain
+path is preferred, a separately reviewed CloudFront origin behavior can route
+the shell and admin API to the API host with caching disabled and no
+credentialed CORS expansion. This patch intentionally does not modify
+CloudFront, DNS or production routing.
+
+Sign in with the existing Spndrr password, which is verified by the existing
+auth manager and IP login rate limit. The owner-only login endpoint does not
+set a refresh cookie; the access token is held in page memory and expires
+normally. Sign-out revokes just that session. No admin credentials are written
+to source, browser storage or a URL. If the account needs privacy consent,
+complete it in the app first. Use a strong unique account password, do not
+share the bookmark, and use HTTPS. MFA/passkey-only operation for this console
+is a future hardening option; no separate password database was created.
+
+The console lists 50 requests per page (bounded to 100 server-side), defaults
+to Pending, and supports Approved, Rejected, Registered and All filters.
+Review by queue number, applicant, request timestamp, reason and delivery
+status. Confirm approve/reject/resend individually. Existing approval email
+delivery and token expiry/replacement rules remain unchanged. The reviewer
+audit trail uses the signed-in owner GUID, never a client-supplied name.
+Delivery errors are intentionally generic in the browser: refresh before
+retrying because approval may already be saved. Reject invalidates an unused
+invite; resend replaces the previous token. No bulk or background approval.
+
+Both the access review feature and landing waitlist are disabled independently;
+registration remains RequestOnly. Never enable either or run a live review
+operation as part of CI. The integration tests use synthetic applicants and a
+recording email sender, never a live recipient.

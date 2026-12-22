@@ -8,6 +8,10 @@ x-api-environment: &api-environment
   AWS__Region: ${AWS_REGION:?Set AWS_REGION}
   Registration__Mode: ${REGISTRATION_MODE:-RequestOnly}
   # Dormant until a separately reviewed waitlist release; not an account-registration switch.
+  # Private owner review console. Configure the existing Identity GUID server-side only.
+  AccessReview__Enabled: ${ACCESS_REVIEW_ENABLED:-false}
+  AccessReview__OwnerUserId: ${ACCESS_REVIEW_OWNER_USER_ID:-}
+  AccessReview__BookmarkKey: ${ACCESS_REVIEW_BOOKMARK_KEY:-}
   LandingWaitlist__Enabled: ${LANDING_WAITLIST_ENABLED:-false}
   LandingWaitlist__AllowedOrigins__0: ${LANDING_WAITLIST_ORIGIN_0:-https://spndrr.com}
   LandingWaitlist__AllowedOrigins__1: ${LANDING_WAITLIST_ORIGIN_1:-https://www.spndrr.com}
