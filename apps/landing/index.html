@@ -885,7 +885,11 @@
       aria-labelledby="waitlist-title"
       aria-describedby="waitlist-note"
     >
-      <form method="dialog">
+      <form
+        method="dialog"
+        data-waitlist-endpoint=""
+        data-waitlist-privacy-url=""
+      >
         <div class="dialog-header">
           <img src="./assets/spndrr-mark.svg" alt="" width="36" height="36" />
           <button type="button" aria-label="Close waitlist" class="close">
@@ -903,6 +907,7 @@
           <input
             name="name"
             autocomplete="name"
+            maxlength="128"
             required
             pattern=".*\S.*"
             title="Enter your name"
@@ -911,9 +916,22 @@
         </label>
         <label
           >Email address
-          <input type="email" name="email" autocomplete="email" required />
+          <input
+            type="email"
+            name="email"
+            autocomplete="email"
+            maxlength="254"
+            required
+          />
         </label>
-        <p class="waitlist-feedback" role="status" hidden>
+        <p id="waitlist-privacy" hidden>
+          <a href="#" rel="noopener noreferrer" target="_blank">Waitlist privacy notice</a>
+        </p>
+        <label class="waitlist-contact" hidden>
+          <input type="checkbox" name="contactRequested" required disabled />
+          I agree to be contacted about my access request.
+        </label>
+        <p class="waitlist-feedback" role="status" aria-live="polite" hidden>
           Thanks for trying the preview. Signups open soon. Your details haven’t
           been saved.
         </p>

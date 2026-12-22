@@ -7,6 +7,10 @@ x-api-environment: &api-environment
   AWS__Enabled: ${AWS_ENABLED:-true}
   AWS__Region: ${AWS_REGION:?Set AWS_REGION}
   Registration__Mode: ${REGISTRATION_MODE:-RequestOnly}
+  # Dormant until a separately reviewed waitlist release; not an account-registration switch.
+  LandingWaitlist__Enabled: ${LANDING_WAITLIST_ENABLED:-false}
+  LandingWaitlist__AllowedOrigins__0: ${LANDING_WAITLIST_ORIGIN_0:-https://spndrr.com}
+  LandingWaitlist__AllowedOrigins__1: ${LANDING_WAITLIST_ORIGIN_1:-https://www.spndrr.com}
   ConnectionStrings__MoneyMentorDb: ${CONNECTION_STRING:?Set the Neon Npgsql connection string}
   Jwt__Issuer: ${JWT_ISSUER:-MoneyMentor}
   Jwt__Audience: ${JWT_AUDIENCE:-MoneyMentor.Api}

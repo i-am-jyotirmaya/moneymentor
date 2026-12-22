@@ -27,6 +27,7 @@ using MoneyMentor.Application.Telemetry;
 using MoneyMentor.Api.Endpoints;
 using MoneyMentor.Api.Endpoints.Auth;
 using MoneyMentor.Api.Endpoints.Privacy;
+using MoneyMentor.Api.Endpoints.Public;
 using MoneyMentor.Api.Production;
 using MoneyMentor.Infrastructure;
 
@@ -76,6 +77,10 @@ if (builder.Environment.IsDevelopment() && allowedOrigins.Length == 0)
 }
 
 ValidateProductionConfiguration(builder, allowedOrigins, allowLocalhostCors);
+var landingWaitlist = builder.Configuration.GetSection(LandingWaitlistOptions.SectionName)
+    .Get<LandingWaitlistOptions>() ?? new LandingWaitlistOptions();
+landingWaitlist.Validate(builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"));
+builder.Services.AddSingleton(landingWaitlist);
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<MonthlyDashboardBuilder>();
@@ -121,6 +126,11 @@ builder.Services.AddCors(options =>
             .WithMethods("GET", "POST", "PATCH", "DELETE", "OPTIONS")
             .WithExposedHeaders("Retry-After", "Content-Disposition", "X-Request-ID")
             .AllowCredentials());
+    options.AddPolicy(LandingWaitlistOptions.CorsPolicy, policy => policy
+        .WithOrigins(landingWaitlist.Enabled ? landingWaitlist.AllowedOrigins : [])
+        .WithHeaders("Content-Type")
+        .WithMethods("POST")
+        .WithExposedHeaders("Retry-After"));
 });
 var rateLimits = builder.Configuration.GetSection(RateLimitSettings.SectionName).Get<RateLimitSettings>()
     ?? new RateLimitSettings();
@@ -130,6 +140,8 @@ builder.Services.AddRateLimiter(options =>
     options.OnRejected = async (context, cancellationToken) =>
     {
         MoneyMentorTelemetry.RateLimitRejections.Add(1);
+        if (context.HttpContext.Request.Path.StartsWithSegments("/api/public/waitlist"))
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
         if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
         {
             context.HttpContext.Response.Headers.RetryAfter =
@@ -251,6 +263,7 @@ app.UseRateLimiter();
 app.UseMiddleware<PrivacyConsentMiddleware>();
 app.UseAuthorization();
 app.MapMoneyMentorEndpoints();
+app.MapLandingWaitlistEndpoints();
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
     Predicate = _ => false
