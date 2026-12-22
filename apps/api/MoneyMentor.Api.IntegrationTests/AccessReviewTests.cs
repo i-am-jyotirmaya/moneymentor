@@ -134,6 +134,14 @@ public sealed class AccessReviewTests(MoneyMentorApiFactory factory)
         Assert.True(login.Headers.CacheControl!.NoStore);
         var session = (await login.Content.ReadFromJsonAsync<JsonObject>())!;
         reviewer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session["accessToken"]!.GetValue<string>());
+        using (var foreign = new HttpRequestMessage(HttpMethod.Post, $"{Api}/{entry.Id}/approve"))
+        {
+            foreign.Headers.Add("Origin", "https://evil.example");
+            var denied = await reviewer.SendAsync(foreign);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.False(denied.Headers.Contains("Access-Control-Allow-Origin"));
+        }
+        Assert.Empty(sender.Messages);
         Assert.Equal(HttpStatusCode.BadRequest, (await reviewer.GetAsync(Api + "?limit=1000")).StatusCode);
         var page = await reviewer.GetAsync($"{Api}?status=pending&after={entry.QueueNumber - 1}&limit=1");
         page.EnsureSuccessStatusCode();
