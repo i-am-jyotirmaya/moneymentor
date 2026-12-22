@@ -3,6 +3,7 @@ namespace MoneyMentor.Infrastructure.Identity;
 public sealed class MvpAccessRequest
 {
     public Guid Id { get; set; }
+    public long QueueNumber { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string NormalizedEmail { get; set; } = string.Empty;

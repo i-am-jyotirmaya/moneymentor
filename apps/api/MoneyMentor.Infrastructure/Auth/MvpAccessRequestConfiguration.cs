@@ -11,6 +11,10 @@ public sealed class MvpAccessRequestConfiguration : IEntityTypeConfiguration<Mvp
     {
         builder.ToTable("mvp_access_requests", MoneyMentorAuthDbContext.AuthSchema);
         builder.HasKey(item => item.Id);
+        builder.Property(item => item.QueueNumber)
+            .HasDefaultValueSql("nextval('auth.mvp_access_request_queue_seq')").ValueGeneratedOnAdd();
+        builder.HasIndex(item => item.QueueNumber).IsUnique();
+        builder.HasIndex(item => new { item.Status, item.QueueNumber });
         builder.Property(item => item.Name).HasMaxLength(128).IsRequired();
         builder.Property(item => item.Email).HasMaxLength(256).IsRequired();
         builder.Property(item => item.NormalizedEmail).HasMaxLength(256).IsRequired();

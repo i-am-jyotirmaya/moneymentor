@@ -26,7 +26,9 @@ using MoneyMentor.Application.InputParsing;
 using MoneyMentor.Application.Telemetry;
 using MoneyMentor.Api.Endpoints;
 using MoneyMentor.Api.Endpoints.Auth;
+using MoneyMentor.Api.Endpoints.AccessReview;
 using MoneyMentor.Api.Endpoints.Privacy;
+using MoneyMentor.Api.Endpoints.Public;
 using MoneyMentor.Api.Production;
 using MoneyMentor.Infrastructure;
 
@@ -76,6 +78,14 @@ if (builder.Environment.IsDevelopment() && allowedOrigins.Length == 0)
 }
 
 ValidateProductionConfiguration(builder, allowedOrigins, allowLocalhostCors);
+var landingWaitlist = builder.Configuration.GetSection(LandingWaitlistOptions.SectionName)
+    .Get<LandingWaitlistOptions>() ?? new LandingWaitlistOptions();
+landingWaitlist.Validate(builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"));
+builder.Services.AddSingleton(landingWaitlist);
+var accessReview = builder.Configuration.GetSection(AccessReviewOptions.Section).Get<AccessReviewOptions>()
+    ?? new AccessReviewOptions();
+accessReview.Validate();
+builder.Services.AddSingleton(accessReview);
 
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<MonthlyDashboardBuilder>();
@@ -95,6 +105,9 @@ builder.Services.AddScoped<IIncomeInputParser, HeuristicIncomeInputParser>();
 builder.Services.AddSingleton<IIncomeInputDraftStore, InMemoryIncomeInputDraftStore>();
 builder.Services.AddScoped<IIncomeInputProcessor, IncomeInputProcessor>();
 builder.Services.AddMoneyMentorAuth(builder.Configuration);
+builder.Services.AddAuthorization(options => options.AddPolicy(
+    AccessReviewOptions.OwnerPolicy, policy => policy.RequireAuthenticatedUser()
+        .RequireAssertion(context => accessReview.IsOwner(context.User))));
 builder.Services.Configure<ProductOptions>(builder.Configuration.GetSection(ProductOptions.SectionName));
 builder.Services.AddProblemDetails(options =>
     options.CustomizeProblemDetails = context =>
@@ -121,6 +134,11 @@ builder.Services.AddCors(options =>
             .WithMethods("GET", "POST", "PATCH", "DELETE", "OPTIONS")
             .WithExposedHeaders("Retry-After", "Content-Disposition", "X-Request-ID")
             .AllowCredentials());
+    options.AddPolicy(LandingWaitlistOptions.CorsPolicy, policy => policy
+        .WithOrigins(landingWaitlist.Enabled ? landingWaitlist.AllowedOrigins : [])
+        .WithHeaders("Content-Type")
+        .WithMethods("POST")
+        .WithExposedHeaders("Retry-After"));
 });
 var rateLimits = builder.Configuration.GetSection(RateLimitSettings.SectionName).Get<RateLimitSettings>()
     ?? new RateLimitSettings();
@@ -130,6 +148,8 @@ builder.Services.AddRateLimiter(options =>
     options.OnRejected = async (context, cancellationToken) =>
     {
         MoneyMentorTelemetry.RateLimitRejections.Add(1);
+        if (context.HttpContext.Request.Path.StartsWithSegments("/api/public/waitlist"))
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
         if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
         {
             context.HttpContext.Response.Headers.RetryAfter =
@@ -251,6 +271,9 @@ app.UseRateLimiter();
 app.UseMiddleware<PrivacyConsentMiddleware>();
 app.UseAuthorization();
 app.MapMoneyMentorEndpoints();
+app.MapLandingWaitlistEndpoints();
+if (accessReview.Enabled)
+    app.MapAccessReviewEndpoints();
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
     Predicate = _ => false

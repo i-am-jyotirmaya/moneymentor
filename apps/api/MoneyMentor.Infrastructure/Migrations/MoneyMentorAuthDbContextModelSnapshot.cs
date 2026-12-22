@@ -351,6 +351,11 @@ namespace MoneyMentor.Infrastructure.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<long>("QueueNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValueSql("nextval('auth.mvp_access_request_queue_seq')");
+
                     b.Property<string>("Reason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -385,8 +390,13 @@ namespace MoneyMentor.Infrastructure.Migrations
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
 
+                    b.HasIndex("QueueNumber")
+                        .IsUnique();
+
                     b.HasIndex("TokenHash")
                         .IsUnique();
+
+                    b.HasIndex("Status", "QueueNumber");
 
                     b.HasIndex("Status", "RequestedAt");
 

@@ -22,6 +22,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Endpoints/AccessReview/Assets/index.html" LogicalName="AccessReview.index.html" />
+    <EmbeddedResource Include="Endpoints/AccessReview/Assets/dashboard.js" LogicalName="AccessReview.dashboard.js" />
+    <EmbeddedResource Include="Endpoints/AccessReview/Assets/dashboard.css" LogicalName="AccessReview.dashboard.css" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MoneyMentor.Application\MoneyMentor.Application.csproj" />
     <ProjectReference Include="..\MoneyMentor.Infrastructure\MoneyMentor.Infrastructure.csproj" />
   </ItemGroup>

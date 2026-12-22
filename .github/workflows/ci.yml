@@ -72,6 +72,7 @@ jobs:
           cache: true
           cache-dependency-path: pnpm-lock.yaml
           runtime: node@24
+      - run: node --test tests/landing/*.test.mjs
       - run: dotnet restore MoneyMentor.slnx
       - run: dotnet build MoneyMentor.slnx --no-restore --configuration Release --verbosity minimal
       - run: dotnet test apps/api/MoneyMentor.Application.Tests/MoneyMentor.Application.Tests.csproj --no-build --configuration Release --verbosity minimal

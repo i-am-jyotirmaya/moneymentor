@@ -668,6 +668,31 @@ dialog .button {
   background: radial-gradient(closest-side, var(--glow), transparent);
   pointer-events: none;
 }
+#waitlist-privacy:not([hidden]) {
+  margin-top: 12px;
+  font-size: 0.875rem;
+}
+#waitlist-privacy a {
+  text-decoration: underline;
+}
+#waitlist .waitlist-contact:not([hidden]) {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+}
+#waitlist .waitlist-contact[hidden] {
+  display: none;
+}
+#waitlist .waitlist-contact input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  flex: none;
+}
+#waitlist .button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
 .waitlist-feedback {
   margin-top: 16px;
   border-radius: 12px;
